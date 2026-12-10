@@ -19,7 +19,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = ROOT / 'nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/frontend/layouts'
-PAGES = ['cardEntities', 'cardGrid', 'cardGrid2', 'screensaver', 'screensaver2', 'screensaver3']
+PAGES = ['cardEntities', 'cardGrid', 'cardGrid2', 'cardThermo', 'screensaver', 'screensaver2', 'screensaver3']
 # The page exports give the width but not the height, so each model's screen size is fixed here.
 MODELS = {
     'eu': {'hmi': ROOT / 'HMI/n2t-out-visual', 'width': 480, 'height': 320},
@@ -29,12 +29,25 @@ MODELS = {
 SCREEN = {'width': MODELS['us-p']['width'], 'height': MODELS['us-p']['height']}
 
 VISUAL = {'Text', 'Button', 'Picture', 'Number', 'Slider', 'Hotspot', 'Crop', 'Gauge',
-          'Progress', 'Dual-state', 'Scrolling', 'Waveform', 'QR', 'Xfloat', 'Checkbox', 'Radio'}
+          'Progress', 'Dual-state', 'Scrolling', 'Waveform', 'QR', 'Xfloat', 'XFloat', 'Checkbox', 'Radio'}
 KEYS = {'x coordinate': ('x', int), 'y coordinate': ('y', int), 'Width': ('w', int),
         'Height': ('h', int), 'Font ID': ('font', int), 'Font Color': ('pco', int),
         'Back. Color': ('bco', int), 'Horizontal Alignment': ('xcen', str),
         'Vertical Alignment': ('ycen', str), 'Fill': ('fill', str),
-        'Word wrap': ('wrap', lambda value: value == 'enabled')}
+        'Word wrap': ('wrap', lambda value: value == 'enabled'),
+        # Dual-state buttons (the thermostat's up/down and mode buttons) and float numbers (its set point).
+        'Font Color (Unpressed)': ('pco', int), 'Font Color (Pressed)': ('pco2', int),
+        'Back. Color (Unpressed)': ('bco', int), 'Significant digits right': ('decimals', int)}
+# Fixed text drawn by the HMI itself (icons on buttons, labels) is kept for these pages only.
+STATIC_TEXT_PAGES = {'cardThermo'}
+
+
+def fix_text(value):
+    """The exports hold UTF-8 text that was decoded as Latin-1 once: undo that (icons are U+E000+)."""
+    try:
+        return value.encode('latin-1').decode('utf-8')
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return value
 
 
 def parse_page(text, screen=SCREEN):
@@ -42,7 +55,9 @@ def parse_page(text, screen=SCREEN):
     page = {'name': None, 'width': screen['width'], 'height': screen['height'], 'components': []}
     current = None
     in_attributes = False
-    for line in text.splitlines():
+    # Split on newlines only: the garbled icon text contains U+0085, which splitlines() treats as a line end.
+    for line in text.split('\n'):
+        line = line.rstrip('\r')
         header = re.match(r'^(\S[^\n]*?)\s+(\S+)\s*$', line) if line and not line[0].isspace() else None
         if header:
             kind_part = header.group(1)
@@ -67,12 +82,14 @@ def parse_page(text, screen=SCREEN):
             continue
         if not in_attributes or current is None or ':' not in line:
             continue
-        key, _, value = line.partition(':')
-        key, value = key.strip(), value.strip()
+        key, _, raw = line.partition(':')
+        key, value = key.strip(), raw.strip()
         if key == 'Width' and current is page:
             page['width'] = int(value)
         elif key == 'Back. Color' and current is page:
             page['bco'] = int(value)
+        elif current is not page and key == 'Text' and value and page['name'] in STATIC_TEXT_PAGES:
+            current['txt'] = fix_text(raw.strip(' \t'))  # strip() would eat a garbled U+0085
         elif current is not page and key in KEYS:
             field, cast = KEYS[key]
             current[field] = cast(value)

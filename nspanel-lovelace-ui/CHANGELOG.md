@@ -1,3 +1,7 @@
+## 4.8.13-rg.3
+
+- Web editor Preview tab: draw thermostat (`cardThermo`) cards on every panel model, including hidden ones reached by navigation, with one set point or a high/low pair; they used to show only "This card type is not drawn in the preview yet". The card-type gallery gets a real thermostat thumbnail, icons without a known name now draw the right glyph, and links to other cards (`navigate.*`) no longer make every preview wait 2 seconds for a Home Assistant state that never comes.
+
 ## 4.8.13-rg.2
 
 - Web editor Preview tab: render every panel model (EU, US landscape, US portrait) from that model's own HMI layout, instead of only US portrait, and say when a card has more entities than the model's page can show.

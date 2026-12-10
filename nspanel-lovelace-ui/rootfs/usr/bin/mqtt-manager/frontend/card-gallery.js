@@ -1,5 +1,5 @@
 "use strict";
-// "Choose a card type" dialog. Cards the preview can draw (entities, grid) show a thumbnail rendered by the
+// "Choose a card type" dialog. Cards the preview can draw (entities, grid, thermostat) show a thumbnail rendered by the
 // add-on from sample data; the other card types show a drawn sketch of their screen.
 (() => {
   const SCALE = 0.42, WIDTH = 320, HEIGHT = 480;

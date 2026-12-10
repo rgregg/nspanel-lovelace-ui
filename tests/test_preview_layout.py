@@ -213,6 +213,70 @@ class PerModelGeneratedLayoutTests(unittest.TestCase):
                     self.assertEqual(status.get(('tIcon1', 'txt')), 1, name)
 
 
+
+# A Dual-state button as the HMI export writes it: its icon is UTF-8 that was decoded as Latin-1 once
+# (U+E142, chevron-up, comes out as "î" + U+0085 + U+0082), and U+0085 is a line break to str.splitlines().
+THERMO_EXCERPT = ('Page cardThermo\n    Attributes\n        Width              : 480\n        Back. Color        : 6371\n\n'
+                  'Dual-state Button btUp\n    Attributes\n        x coordinate              : 365\n'
+                  '        y coordinate              : 129\n        Width                     : 75\n'
+                  '        Height                    : 75\n        Font ID                   : 4\n'
+                  '        Back. Color (Unpressed)   : 6371\n        Font Color (Unpressed)    : 50712\n'
+                  '        Font Color (Pressed)      : 64512\n'
+                  '        Text                      : ' + ''.encode('utf-8').decode('latin-1') + '\n'
+                  '        Word wrap                 : disabled\n\n'
+                  'XFloat xTempDest\n    Attributes\n        x coordinate              : 218\n'
+                  '        y coordinate              : 133\n        Width                     : 120\n'
+                  '        Height                    : 60\n        Font ID                   : 4\n'
+                  '        Significant digits right: 1\n')
+
+
+class ThermoLayoutTests(unittest.TestCase):
+    def test_dual_state_button_keeps_its_icon_and_colours(self):
+        comps = {c['name']: c for c in gen.parse_page(THERMO_EXCERPT, {'width': 480, 'height': 320})['components']}
+        self.assertEqual(comps['btUp']['txt'], '')
+        self.assertEqual((comps['btUp']['pco'], comps['btUp']['pco2'], comps['btUp']['bco']), (50712, 64512, 6371))
+        self.assertIs(comps['btUp']['wrap'], False)  # the line after the garbled icon is still read
+
+    def test_xfloat_set_point_is_a_visual_component(self):
+        comps = {c['name']: c for c in gen.parse_page(THERMO_EXCERPT, {'width': 480, 'height': 320})['components']}
+        self.assertEqual((comps['xTempDest']['type'], comps['xTempDest']['decimals'], comps['xTempDest']['w']), ('XFloat', 1, 120))
+
+    def test_static_text_is_kept_only_on_the_thermostat_page(self):
+        self.assertNotIn('txt', gen.parse_page(EXCERPT)['components'][0])
+
+
+@unittest.skipUnless(all(m['hmi'].is_dir() for m in gen.MODELS.values()), 'HMI sources not present')
+class PerModelThermoTests(unittest.TestCase):
+    def test_every_model_has_a_thermostat_page_that_fits(self):
+        needed = {'tHeading', 'bPrev', 'bNext', 'tCurTemp', 'tCurTempLbl', 'tStateLbl', 'tStatus', 'tCF', 'tCF1', 'tCF2',
+                  'xTempDest', 'xTempDest1', 'xTempDest2', 'btUp', 'btDown', 'btUp1', 'btDown1', 'bUp2', 'bDown2',
+                  'btDetail'} | {f'bt{i}' for i in range(8)}
+        for model, expected in MODEL_PAGES.items():
+            page = json.loads((LAYOUTS / f'{model}.json').read_text())[model]['cardThermo']
+            with self.subTest(model=model):
+                self.assertEqual((page['width'], page['height']), expected['size'])
+                comps = {c['name']: c for c in page['components']}
+                self.assertLessEqual(needed, set(comps))
+                for name in needed:
+                    self.assertLessEqual(comps[name]['x'] + comps[name]['w'], expected['size'][0], name)
+                    self.assertLessEqual(comps[name]['y'] + comps[name]['h'], expected['size'][1], name)
+                # Fixed icons drawn by the HMI: chevron up / down on the set-point buttons, dots on the detail button.
+                self.assertEqual([comps[n]['txt'] for n in ('btUp', 'btDown', 'btDetail')], ['', '', ''])
+                self.assertEqual(comps['xTempDest']['decimals'], 1)
+
+    def test_thermostat_field_layout_is_the_same_on_every_model(self):
+        # preview.js reads cardThermo's entityUpd with these field numbers on every model.
+        fields = {'tCurTemp.txt': 15, 'tStatus.txt': 17, 'bt0.txt': 21, 'bt1.txt': 25, 'bt7.txt': 49,
+                  'tCurTempLbl.txt': 53, 'tStateLbl.txt': 54, 'tCF.txt': 56}
+        for model, settings in gen.MODELS.items():
+            script = (settings['hmi'].parent / 'n2t-out/cardThermo.txt').read_text(errors='replace')
+            with self.subTest(model=model):
+                for target, field in fields.items():
+                    self.assertIn(f'spstr strCommand.txt,{target},"~",{field}', script)
+                self.assertIn('covx tTmp.txt,xTempDest1.val,0,0', script.split('"~",16', 1)[1][:200])
+                self.assertIn('covx tTmp.txt,xTempDest2.val,0,0', script.split('"~",57', 1)[1][:200])
+
+
 if __name__ == '__main__':
     unittest.main()
 

@@ -230,10 +230,10 @@ class PreviewModelTests(unittest.TestCase):
 
 
 class ThumbnailTests(unittest.TestCase):
-    def test_entities_and_grid_have_thumbnails_and_nothing_leaks(self):
+    def test_drawable_types_have_thumbnails_and_nothing_leaks(self):
         before = dict(ha.home_assistant_entity_state_cache)
         result = preview.render_thumbnails()
-        self.assertEqual(sorted(result), ['cardEntities', 'cardGrid'])
+        self.assertEqual(sorted(result), ['cardEntities', 'cardGrid', 'cardThermo'])
         for card_type, entry in result.items():
             self.assertEqual(entry['errors'], [], card_type)
             self.assertTrue(any(c.startswith('entityUpd~') for c in entry['commands']), card_type)
@@ -263,6 +263,89 @@ class ThumbnailTests(unittest.TestCase):
             result = preview.render_thumbnails()
         self.assertTrue(result['cardEntities']['commands'])
         self.assertTrue(result['cardGrid']['errors'])
+
+
+
+THERMO_DRAFT = """
+locale: en_US
+nspanels:
+  nightstand:
+    model: MODEL
+    panelRecvTopic: tele/nightstand/RESULT
+    panelSendTopic: cmnd/nightstand/CustomSend
+    screensaver:
+      type: screensaver
+      disable: true
+    cards:
+      - type: cardGrid
+        title: Home
+        key: home
+        entities:
+          - entity: navigate.climate
+            name: Climate
+    hiddenCards:
+      - type: cardThermo
+        title: Bedroom AC
+        key: climate
+        entity: climate.bedroom_ac
+        navItem1:
+          icon: mdi:home
+        navItem2:
+          entity: navigate.floors
+          icon: mdi:heating-coil
+      - type: cardThermo
+        title: Heated Floors
+        key: floors
+        entity: climate.floor_heat
+"""
+
+
+class ThermoPreviewTests(unittest.TestCase):
+    """Hidden thermostat cards reached by navigation, like the nightstand panel's Climate pages."""
+    setUp = PreviewRenderTests.setUp
+    tearDown = PreviewRenderTests.tearDown
+    render = PreviewRenderTests.render
+
+    def setUp(self):
+        PreviewRenderTests.setUp(self)
+        ha.home_assistant_entity_state_cache['climate.bedroom_ac'] = state(
+            'climate.bedroom_ac', 'cool', friendly_name='Bedroom AC', temperature=68, current_temperature=71,
+            min_temp=60, max_temp=86, target_temp_step=1, hvac_modes=['heat_cool', 'cool', 'heat', 'off'],
+            hvac_action='cooling', supported_features=385)
+        ha.home_assistant_entity_state_cache['climate.floor_heat'] = state(
+            'climate.floor_heat', 'heat_cool', friendly_name='Heated Floors', target_temp_high=80, target_temp_low=72,
+            current_temperature=74, min_temp=41, max_temp=104, hvac_modes=['heat_cool', 'off'], hvac_action='idle')
+
+    def test_hidden_thermostats_render_on_every_model(self):
+        for model in ('eu', 'us-l', 'us-p'):
+            with self.subTest(model=model):
+                result = self.render(THERMO_DRAFT.replace('MODEL', model))
+                self.assertEqual(result['errors'], [])
+                thermo = {c['title']: c for c in result['cards'] if c['type'] == 'cardThermo'}
+                self.assertEqual(sorted(thermo), ['Bedroom AC', 'Heated Floors'])
+                ac = thermo['Bedroom AC']
+                self.assertEqual((ac['hidden'], ac['index']), (True, 0))
+                f = [c for c in ac['commands'] if c.startswith('entityUpd~')][0].split('~')
+                self.assertEqual((f[1], f[3], f[9], f[12]), ('Bedroom AC', 'navigate.UP', 'navigate.floors', 'Heated Floors'))
+                self.assertEqual((f[16], f[57]), ('680', ''))
+                self.assertEqual([f[b + 3] for b in range(21, 53, 4) if f[b]], ['heat_cool', 'cool', 'heat', 'off'])
+                floors = [c for c in thermo['Heated Floors']['commands'] if c.startswith('entityUpd~')][0].split('~')
+                self.assertEqual((floors[16], floors[57]), ('800', '720'))  # high, low
+
+    def test_links_to_other_cards_do_not_hold_up_the_preview(self):
+        # navigate.* never gets a Home Assistant state: waiting for it used to cost the full wait on every refresh.
+        started = time.monotonic()
+        result = self.render(THERMO_DRAFT.replace('MODEL', 'eu'), wait_seconds=3)
+        self.assertLess(time.monotonic() - started, 1.5)
+        self.assertEqual(len(result['cards']), 3)
+
+    def test_thermostat_thumbnail(self):
+        before = dict(ha.home_assistant_entity_state_cache)
+        entry = preview.render_thumbnails()['cardThermo']
+        self.assertEqual(entry['errors'], [])
+        f = [c for c in entry['commands'] if c.startswith('entityUpd~')][0].split('~')
+        self.assertEqual((f[1], f[16]), ('Thermostat', '210'))
+        self.assertEqual(ha.home_assistant_entity_state_cache, before)
 
 
 if __name__ == '__main__':

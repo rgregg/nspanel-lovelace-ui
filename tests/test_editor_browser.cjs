@@ -278,6 +278,35 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
       assert.equal(shown.overflow, want.grid2 < 9, `${model} grid2 overflow note`);
       await page.locator('#preview-pane').screenshot({path: `${dir}/preview-${model}-grid2.png`});
     }
+    // Thermostat (cardThermo) on each model, with one set point and with a high/low pair. Fields as the add-on sends them.
+    const modes = [['', '11487', '1', 'cool'], ['', '64512', '0', 'heat'], ['', '35921', '0', 'off']];
+    const thermo = (title, second) => ['entityUpd', title, ...nav, 'iid.t', '71 °F', '680', 'Cooling\r\n(Cool)', '600', '860', '10',
+      ...[...modes, ...Array(5).fill(['', '', '', ''])].flat(), 'Currently', 'State', 'Operation', '', second, ''].join('~');
+    for (const model of Object.keys(expected)) {
+      for (const second of ['', '640']) {
+        const title = `Climate ${model}${second ? ' high/low' : ''}`;
+        previewReply = {status: 200, body: {...previewReply.body, model, icons: {'': 'snowflake', '': 'fire', '': 'power'},
+          cards: [{iid: 'i', type: 'cardThermo', title, hidden: false, index: 0, commands: [thermo(title, second)]}]}};
+        await page.getByRole('button',{name:'Refresh preview',exact:true}).click();
+        await page.locator('#preview-pane .pv-screen', {hasText: title}).waitFor();
+        const shown = await page.evaluate(() => {
+          const s = document.querySelector('#preview-pane .pv-screen'), text = name => s.querySelector(`[data-name="${name}"]`)?.textContent ?? null;
+          return {size: [s.style.width, s.style.height], current: text('tCurTemp'), label: text('tCurTempLbl'), status: text('tStatus'),
+            target: text('xTempDest'), high: text('xTempDest1'), low: text('xTempDest2'),
+            up: [...(text('btUp') ?? text('btUp1') ?? '')].map(c => c.codePointAt(0).toString(16)),
+            modes: [...s.querySelectorAll('[data-name^="bt"].pv-active')].map(n => n.dataset.name),
+            modeCount: s.querySelectorAll('[data-name^="bt"].mdi').length, detail: !!s.querySelector('[data-name="btDetail"]'),
+            notDrawn: document.querySelector('#preview-pane').textContent.includes('not drawn')};
+        });
+        assert.deepEqual(shown.size, expected[model].size, `${model} thermostat size`);
+        assert.deepEqual([shown.current, shown.label, shown.status], ['71 °F', 'Currently', 'Cooling\n(Cool)'], model);
+        if (second) assert.deepEqual([shown.target, shown.high, shown.low], [null, '68.0', '64.0'], `${model} high/low`);
+        else assert.deepEqual([shown.target, shown.high, shown.low], ['68.0', null, null], `${model} one set point`);
+        assert.deepEqual(shown.up, ['f0143'], `${model} up button is mdi chevron-up`);
+        assert.deepEqual([shown.modes, shown.modeCount, shown.detail, shown.notDrawn], [['bt0'], 3, true, false], model);
+        await page.locator('#preview-pane').screenshot({path: `${dir}/preview-${model}-thermo${second ? '-highlow' : ''}.png`});
+      }
+    }
     // Screensaver on each model: clock, date and weather placed by that model's screensaver page.
     // A selection change schedules its own preview request: let it land before the next refresh.
     await Promise.all([page.waitForResponse('**/api/preview'), page.getByRole('button',{name:'Screensaver',exact:true}).click()]);
@@ -310,6 +339,6 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('#preview-pane').waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log('Screenshots: ' + dir);
-    console.log('Browser smoke passed: load, edit, save, backup, AppDaemon import, merge, visual editor, per-model preview (eu, us-l, us-p), mobile layout; no page errors.');
+    console.log('Browser smoke passed: load, edit, save, backup, AppDaemon import, merge, visual editor, per-model preview (eu, us-l, us-p) incl. thermostat, mobile layout; no page errors.');
   } finally {if(browser) await browser.close(); server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

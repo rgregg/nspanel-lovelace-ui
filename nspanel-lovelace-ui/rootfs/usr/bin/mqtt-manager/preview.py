@@ -123,10 +123,16 @@ def _safe_render(card, errors):
         return False
 
 
+# Entity ids the panel handles itself (links to other cards, fixed text, empty slots): Home Assistant never
+# has a state for them, so waiting for one would always run the full timeout.
+_PANEL_DOMAINS = {"navigate", "iText", "delete", "iid"}
+
+
 def _card_entities(panel, settings):
     ids = set()
     for card in list(panel.cards.values()) + list(panel.hidden_cards.values()):
-        ids.update(e for e in card.get_entities() if e != card.iid)
+        ids.update(e for e in card.get_entities()
+                   if e != card.iid and isinstance(e, str) and e.split(".", 1)[0] not in _PANEL_DOMAINS)
     return ids
 
 
@@ -201,6 +207,9 @@ SAMPLE_STATES = {s["entity_id"]: s for s in (
     _sample_state("sensor.preview_sample_4", "21.5", friendly_name="Temperature", unit_of_measurement="\u00b0C"),
     _sample_state("light.preview_sample_5", "on", friendly_name="Porch", brightness=120),
     _sample_state("switch.preview_sample_6", "off", friendly_name="Heater"),
+    _sample_state("climate.preview_sample_7", "heat", friendly_name="Thermostat", temperature=21,
+                  current_temperature=19.5, min_temp=7, max_temp=35, target_temp_step=0.5,
+                  hvac_modes=["off", "heat", "auto"], hvac_action="heating", supported_features=1),
 )}
 
 # Card types the offline layout can draw (see frontend/layouts/<model>.json). Thumbnails use us-p.
@@ -212,6 +221,7 @@ SAMPLES = {
         {"entity": entity_id} for entity_id in ("light.preview_sample_1", "light.preview_sample_2",
                                                 "switch.preview_sample_3", "light.preview_sample_5",
                                                 "switch.preview_sample_6", "sensor.preview_sample_4")]},
+    "cardThermo": {"type": "cardThermo", "title": "Thermostat", "entity": "climate.preview_sample_7"},
 }
 _sample_lock = threading.Lock()
 
