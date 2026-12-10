@@ -5,7 +5,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 HMI_DIR = ROOT / 'HMI/US/portrait/n2t-out-visual'
-LAYOUT = ROOT / 'nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/frontend/layouts/us-p.json'
+LAYOUTS = ROOT / 'nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/frontend/layouts'
+LAYOUT = LAYOUTS / 'us-p.json'
 
 spec = importlib.util.spec_from_file_location('gen_preview_layout', ROOT / 'scripts/gen_preview_layout.py')
 gen = importlib.util.module_from_spec(spec)
@@ -129,6 +130,89 @@ class GeneratedLayoutTests(unittest.TestCase):
         self.assertEqual(json.loads(LAYOUT.read_text()), gen.build_layout(HMI_DIR))
 
 
+# What each model's screen has room for, from the HMI pages (the add-on sends every entity;
+# the screen fills as many slots as its page has).
+MODEL_PAGES = {
+    'eu': {'size': (480, 320), 'entities': 4, 'grid': 6, 'grid2': 8},
+    'us-l': {'size': (480, 320), 'entities': 4, 'grid': 6, 'grid2': 8},
+    'us-p': {'size': (320, 480), 'entities': 6, 'grid': 6, 'grid2': 9},
+}
+
+
+def slots(page, prefix):
+    names = {c['name'] for c in page['components']}
+    count = 0
+    while f'{prefix}{count + 1}' in names:
+        count += 1
+    return count
+
+
+class ModelLayoutTests(unittest.TestCase):
+    def test_every_supported_model_has_a_generator_entry(self):
+        source = (ROOT / 'nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/config_manager.py').read_text()
+        self.assertIn('("eu", "us-p", "us-l")', source)
+        self.assertEqual(set(gen.MODELS), set(MODEL_PAGES))
+
+    def test_each_model_writes_its_own_file(self):
+        for model in MODEL_PAGES:
+            self.assertEqual(gen.output_path(model), LAYOUTS / f'{model}.json')
+
+    def test_screen_size_comes_from_the_model(self):
+        page = gen.parse_page(EXCERPT, {'width': 480, 'height': 320})
+        self.assertEqual((page['width'], page['height']), (320, 320))  # the page's own width wins
+
+
+@unittest.skipUnless(all(m['hmi'].is_dir() for m in gen.MODELS.values()), 'HMI sources not present')
+class PerModelGeneratedLayoutTests(unittest.TestCase):
+    def test_committed_layouts_match_hmi_sources(self):
+        for model in MODEL_PAGES:
+            with self.subTest(model=model):
+                path = LAYOUTS / f'{model}.json'
+                self.assertTrue(path.is_file(), f'run scripts/gen_preview_layout.py {model}')
+                self.assertEqual(json.loads(path.read_text()), gen.build_layout(model=model))
+
+    def test_pages_screen_size_and_slot_counts(self):
+        for model, expected in MODEL_PAGES.items():
+            layout = json.loads((LAYOUTS / f'{model}.json').read_text())[model]
+            with self.subTest(model=model):
+                for name in ('cardEntities', 'cardGrid', 'cardGrid2', 'screensaver', 'screensaver2', 'screensaver3'):
+                    self.assertIn(name, layout)
+                    self.assertEqual((layout[name]['width'], layout[name]['height']), expected['size'], name)
+                    width, height = expected['size']
+                    for comp in layout[name]['components']:
+                        self.assertLessEqual(comp['x'] + comp['w'], width, (name, comp['name']))
+                        self.assertLessEqual(comp['y'] + comp['h'], height, (name, comp['name']))
+                self.assertEqual(slots(layout['cardEntities'], 'tEntity'), expected['entities'])
+                self.assertEqual(slots(layout['cardGrid'], 'bEntity'), expected['grid'])
+                self.assertEqual(slots(layout['cardGrid2'], 'bEntity'), expected['grid2'])
+                for name in ('tHeading', 'bPrev', 'bNext'):
+                    self.assertIn(name, {c['name'] for c in layout['cardEntities']['components']})
+
+    def test_field_layout_is_the_same_on_every_model(self):
+        # preview.js reads every model's entityUpd the same way: first entity at field 14, six fields each.
+        for model, settings in gen.MODELS.items():
+            scripts = settings['hmi'].parent / 'n2t-out'
+            with self.subTest(model=model):
+                entities = (scripts / 'cardEntities.txt').read_text(errors='replace')
+                for expected in ('spstr strCommand.txt,type1.txt,"~",14', 'spstr strCommand.txt,tEntity1.txt,"~",18',
+                                 'spstr strCommand.txt,type2.txt,"~",20', 'bText1.pco=1374'):
+                    self.assertIn(expected, entities)
+                for page in ('cardGrid', 'cardGrid2'):
+                    grid = (scripts / f'{page}.txt').read_text(errors='replace')
+                    self.assertIn('spstr strCommand.txt,bEntity1.txt,"~",16', grid)
+
+    def test_screensaver_bindings_on_every_model(self):
+        for model in MODEL_PAGES:
+            layout = json.loads((LAYOUTS / f'{model}.json').read_text())[model]
+            with self.subTest(model=model):
+                for name in ('screensaver', 'screensaver2', 'screensaver3'):
+                    bindings = layout[name]['bindings']
+                    weather = {(b['comp'], b['attr']): b['field'] for b in bindings['weatherUpdate']}
+                    status = {(b['comp'], b['attr']): b['field'] for b in bindings['statusUpdate']}
+                    self.assertIn(('tMainIcon', 'txt'), weather, name)
+                    self.assertEqual(status.get(('tIcon1', 'txt')), 1, name)
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -156,7 +240,7 @@ class PreviewTabStaticTests(unittest.TestCase):
 
     def test_web_server_serves_every_new_asset(self):
         source = (FRONTEND.parent / 'web.py').read_text()
-        for path in ('/preview.js', '/mdi.css', '/layouts/us-p.json', '/fonts/materialdesignicons-webfont.woff2',
+        for path in ('/preview.js', '/mdi.css', '/layouts/eu.json', '/layouts/us-l.json', '/layouts/us-p.json', '/fonts/materialdesignicons-webfont.woff2',
                      '/editor-model.js', '/card-info.js', '/entity-picker.js', '/card-gallery.js', '/icon-picker.js'):
             self.assertIn(f'"{path}"', source)
 

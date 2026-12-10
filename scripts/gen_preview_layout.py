@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Generate the editor preview's layout JSON from the HMI project text exports.
 
-Reads HMI/US/portrait/n2t-out-visual/*.txt (Nextion editor exports, 320x480
-portrait) and writes the add-on's frontend/layouts/us-p.json. Run it again
-whenever the HMI sources change; tests/test_preview_layout.py fails if the
-committed JSON drifts from the sources.
+Reads each panel model's Nextion editor exports (n2t-out-visual/*.txt for the
+geometry, n2t-out/*.txt for the event code) and writes the add-on's
+frontend/layouts/<model>.json:
+
+  eu    HMI/n2t-out-visual             480x320 landscape (EU NSPanel)
+  us-l  HMI/US/landscape/n2t-out-visual 480x320 landscape (US NSPanel, landscape)
+  us-p  HMI/US/portrait/n2t-out-visual  320x480 portrait  (US NSPanel, portrait)
+
+Run it again whenever the HMI sources change; tests/test_preview_layout.py
+fails if a committed JSON drifts from its sources.
 """
 import json
 from pathlib import Path
@@ -12,10 +18,15 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_HMI = ROOT / 'HMI/US/portrait/n2t-out-visual'
-OUTPUT = ROOT / 'nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/frontend/layouts/us-p.json'
+OUTPUT_DIR = ROOT / 'nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/frontend/layouts'
 PAGES = ['cardEntities', 'cardGrid', 'cardGrid2', 'screensaver', 'screensaver2', 'screensaver3']
-SCREEN = {'width': 320, 'height': 480}
+# The page exports give the width but not the height, so each model's screen size is fixed here.
+MODELS = {
+    'eu': {'hmi': ROOT / 'HMI/n2t-out-visual', 'width': 480, 'height': 320},
+    'us-l': {'hmi': ROOT / 'HMI/US/landscape/n2t-out-visual', 'width': 480, 'height': 320},
+    'us-p': {'hmi': ROOT / 'HMI/US/portrait/n2t-out-visual', 'width': 320, 'height': 480},
+}
+SCREEN = {'width': MODELS['us-p']['width'], 'height': MODELS['us-p']['height']}
 
 VISUAL = {'Text', 'Button', 'Picture', 'Number', 'Slider', 'Hotspot', 'Crop', 'Gauge',
           'Progress', 'Dual-state', 'Scrolling', 'Waveform', 'QR', 'Xfloat', 'Checkbox', 'Radio'}
@@ -26,9 +37,9 @@ KEYS = {'x coordinate': ('x', int), 'y coordinate': ('y', int), 'Width': ('w', i
         'Word wrap': ('wrap', lambda value: value == 'enabled')}
 
 
-def parse_page(text):
+def parse_page(text, screen=SCREEN):
     """Parse one exported page into {name, width, height, bco, components}."""
-    page = {'name': None, 'width': SCREEN['width'], 'height': SCREEN['height'], 'components': []}
+    page = {'name': None, 'width': screen['width'], 'height': screen['height'], 'components': []}
     current = None
     in_attributes = False
     for line in text.splitlines():
@@ -98,25 +109,34 @@ def parse_bindings(script, instruction):
     return bindings
 
 
-def build_layout(hmi_dir):
-    hmi_dir = Path(hmi_dir)
+def output_path(model):
+    return OUTPUT_DIR / f'{model}.json'
+
+
+def build_layout(hmi_dir=None, model='us-p'):
+    """Return {model: {page name: page}} for one panel model."""
+    screen = MODELS[model]
+    hmi_dir = Path(hmi_dir) if hmi_dir else screen['hmi']
     scripts = hmi_dir.parent / 'n2t-out'
     pages = {}
     for name in PAGES:
         source = hmi_dir / f'{name}.txt'
         if source.is_file():
-            pages[name] = parse_page(source.read_text(encoding='utf-8', errors='replace'))
+            pages[name] = parse_page(source.read_text(encoding='utf-8', errors='replace'), screen)
             script = scripts / f'{name}.txt'
             if name.startswith('screensaver') and script.is_file():
                 text = script.read_text(encoding='utf-8', errors='replace')
                 pages[name]['bindings'] = {kind: parse_bindings(text, kind)
                                            for kind in ('weatherUpdate', 'statusUpdate')}
-    return {'us-p': pages}
+    return {model: pages}
 
 
 if __name__ == '__main__':
-    hmi = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_HMI
-    layout = build_layout(hmi)
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(json.dumps(layout, indent=1, sort_keys=True) + '\n')
-    print(f'wrote {OUTPUT}')
+    # Usage: gen_preview_layout.py [model [hmi_dir]]; with no arguments every model is written.
+    models = [sys.argv[1]] if len(sys.argv) > 1 else list(MODELS)
+    for model in models:
+        layout = build_layout(sys.argv[2] if len(sys.argv) > 2 else None, model)
+        output = output_path(model)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(layout, indent=1, sort_keys=True) + '\n')
+        print(f'wrote {output}')

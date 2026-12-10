@@ -170,6 +170,65 @@ class PreviewRenderTests(unittest.TestCase):
         self.assertEqual(result['panel'], 'panel')
 
 
+class PreviewModelTests(unittest.TestCase):
+    """Each panel is rendered with its own model; the frontend picks the layout from ``model``."""
+    setUp = PreviewRenderTests.setUp
+    tearDown = PreviewRenderTests.tearDown
+    render = PreviewRenderTests.render
+
+    def draft_for(self, model, entities=1):
+        rows = ''.join(f'\n          - entity: light.interior_lights' for _ in range(entities))
+        return DRAFT.replace('model: us-p', f'model: {model}').replace(
+            'entities:\n          - entity: light.interior_lights', 'entities:' + rows)
+
+    def entity_types(self, card):
+        update = [c for c in card['commands'] if c.startswith('entityUpd~')][0].split('~')
+        return [update[base] for base in range(14, len(update), 6) if update[base]]
+
+    def test_result_reports_each_panels_model(self):
+        for model in ('eu', 'us-l', 'us-p'):
+            with self.subTest(model=model):
+                result = self.render(self.draft_for(model))
+                self.assertEqual(result['errors'], [])
+                self.assertEqual(result['model'], model)
+
+    def test_missing_model_reports_the_add_on_default(self):
+        result = self.render(DRAFT.replace('    model: us-p\n', ''))
+        self.assertEqual(result['model'], 'eu')
+
+    def test_two_panels_with_different_models(self):
+        draft = DRAFT.replace('nspanels:\n  panel:', 'nspanels:\n  nightstand:\n    model: eu\n    cards: []\n    screensaver: {}\n  panel:')
+        self.assertEqual(self.render(draft, panel_name='nightstand')['model'], 'eu')
+        self.assertEqual(self.render(draft, panel_name='panel')['model'], 'us-p')
+
+    def test_every_entity_is_sent_whatever_the_model(self):
+        # The screen fills as many rows as its page has (4 on eu/us-l, 6 on us-p); the add-on sends them all.
+        for model in ('eu', 'us-l', 'us-p'):
+            with self.subTest(model=model):
+                card = self.render(self.draft_for(model, entities=6))['cards'][0]
+                self.assertEqual(self.entity_types(card), ['light'] * 6)
+
+    def test_grid_switches_to_grid2_above_six_on_every_model(self):
+        for model in ('eu', 'us-l', 'us-p'):
+            with self.subTest(model=model):
+                draft = self.draft_for(model, entities=7).replace('type: cardEntities', 'type: cardGrid')
+                card = self.render(draft)['cards'][0]
+                self.assertEqual(card['type'], 'cardGrid2')
+                self.assertEqual(len(self.entity_types(card)), 7)
+
+    def test_sensor_values_are_shortened_only_on_us_portrait(self):
+        ha.home_assistant_entity_state_cache['sensor.power'] = state(
+            'sensor.power', '1234.5', unit_of_measurement='W', friendly_name='Power')
+        values = {}
+        for model in ('eu', 'us-l', 'us-p'):
+            draft = self.draft_for(model).replace('light.interior_lights', 'sensor.power')
+            update = [c for c in self.render(draft)['cards'][0]['commands'] if c.startswith('entityUpd~')][0]
+            values[model] = update.split('~')[19]
+        self.assertEqual(values['us-p'], '1234 W')
+        self.assertEqual(values['eu'], values['us-l'])
+        self.assertTrue(values['eu'].startswith('1234.5'), values)
+
+
 class ThumbnailTests(unittest.TestCase):
     def test_entities_and_grid_have_thumbnails_and_nothing_leaks(self):
         before = dict(ha.home_assistant_entity_state_cache)

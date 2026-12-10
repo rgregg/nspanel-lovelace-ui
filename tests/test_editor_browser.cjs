@@ -66,7 +66,10 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.getByLabel('heat', {exact: true}).uncheck();
     assert.equal(await page.evaluate(() => 'supported_modes' in config.nspanels.imported.cards[0]), false);
     await page.getByText('Advanced (all card options as JSON)').click();
-    assert.match(await page.getByLabel('Advanced (all card options as JSON)').inputValue(), /light\.kitchen/);
+    // The JSON box is filled just after it opens: poll briefly instead of reading it once.
+    const advanced = page.getByLabel('Advanced (all card options as JSON)');
+    for (let tries = 0; tries < 40 && !/light\.kitchen/.test(await advanced.inputValue()); tries += 1) await page.waitForTimeout(50);
+    assert.match(await advanced.inputValue(), /light\.kitchen/);
     await page.getByRole('button',{name:/^Card type:/}).click();
     await page.locator('.gallery-tile', {hasText: 'Entities'}).click();
     await page.getByRole('heading', {name: 'Entities', exact: true}).waitFor();
@@ -154,7 +157,8 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.getByRole('button',{name:'Remove entity',exact:true}).nth(1).click();
     await page.getByRole('button',{name:'Remove entity',exact:true}).first().click();
     // Idle behaviour: no screensaver, a default card and the idle time are plain fields on the Screensaver tab.
-    await page.getByRole('button',{name:'Screensaver',exact:true}).click();
+    // A selection change schedules its own preview request: let it land before the next refresh.
+    await Promise.all([page.waitForResponse('**/api/preview'), page.getByRole('button',{name:'Screensaver',exact:true}).click()]);
     await page.getByLabel('No screensaver', {exact:false}).check();
     await page.getByLabel('Default card', {exact:true}).selectOption({label: 'QR code (hidden card)'});
     await page.getByLabel('Idle time', {exact:false}).fill('45'); await page.getByLabel('Idle time', {exact:false}).press('Tab');
@@ -234,6 +238,65 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     const editorBox = await page.locator('#visual').boundingBox(), paneBox = await page.locator('#preview-pane').boundingBox();
     assert(paneBox.x >= editorBox.x + editorBox.width - 1, 'pane is to the right of the editor');
     await page.screenshot({path: dir + '/final-desktop.png'});
+    // Each panel model is drawn with its own layout: screen size, rows and grid cells come from that model's HMI pages.
+    const nav = ['button', 'nav.prev', '', '65535', '', '', 'button', 'nav.next', '', '65535', '', ''];
+    const names = ['Ceiling', 'Lamp', 'Fan', 'Porch', 'Desk', 'Hall', 'Garage', 'Patio', 'Attic'];
+    const rows = n => names.slice(0, n).flatMap((name, i) => ['light', `light.l${i}`, i % 2 ? '' : '', i % 2 ? '17299' : '65222', name, i % 2 ? '0' : '1']);
+    const modelIcons = {'': 'lightbulb', '': 'lightbulb-outline', '': 'arrow-left-bold', '': 'arrow-right-bold'};
+    const showModel = async (model, type, count) => {
+      previewReply = {status: 200, body: {...previewReply.body, model, icons: modelIcons,
+        cards: [{iid: 'i', type, title: 'Lights', hidden: false, index: 0, commands: [['entityUpd', `Rooms ${model} ${type}`, ...nav, ...rows(count)].join('~')]}]}};
+      await page.getByRole('button',{name:'Refresh preview',exact:true}).click();
+      await page.locator(`#preview-pane .pv-stage[data-model="${model === 'xx' ? 'eu' : model}"]`).waitFor();
+      await page.locator('#preview-pane .pv-screen', {hasText: `Rooms ${model} ${type}`}).waitFor();
+      return page.evaluate(() => {
+        const screen = document.querySelector('#preview-pane .pv-screen'), box = screen.getBoundingClientRect();
+        const notes = [...document.querySelectorAll('#preview-pane .pv-note')].map(n => n.textContent);
+        return {width: screen.style.width, height: screen.style.height, shownWidth: box.width,
+          rows: screen.querySelectorAll('[data-name^="tEntity"]').length, cells: screen.querySelectorAll('[data-name^="bEntity"]').length,
+          overflow: !!document.querySelector('#preview-pane .pv-overflow'), notes};
+      });
+    };
+    const expected = {
+      'eu': {size: ['480px', '320px'], rows: 4, grid: 6, grid2: 8},
+      'us-l': {size: ['480px', '320px'], rows: 4, grid: 6, grid2: 8},
+      'us-p': {size: ['320px', '480px'], rows: 6, grid: 6, grid2: 9},
+    };
+    for (const [model, want] of Object.entries(expected)) {
+      let shown = await showModel(model, 'cardEntities', 6);
+      assert.deepEqual([shown.width, shown.height], want.size, model);
+      assert.equal(shown.rows, want.rows, `${model} entity rows`);
+      assert.equal(shown.overflow, want.rows < 6, `${model} overflow note`);
+      assert(shown.shownWidth <= 360 + 0.5, `${model} screen fits the side pane (${shown.shownWidth}px)`);
+      assert(shown.notes.some(n => n.includes(`(${model})`)), `${model} named in the note`);
+      await page.locator('#preview-pane').screenshot({path: `${dir}/preview-${model}-entities.png`});
+      shown = await showModel(model, 'cardGrid', 6);
+      assert.equal(shown.cells, want.grid, `${model} grid cells`);
+      await page.locator('#preview-pane').screenshot({path: `${dir}/preview-${model}-grid.png`});
+      shown = await showModel(model, 'cardGrid2', 9);
+      assert.equal(shown.cells, want.grid2, `${model} grid2 cells`);
+      assert.equal(shown.overflow, want.grid2 < 9, `${model} grid2 overflow note`);
+      await page.locator('#preview-pane').screenshot({path: `${dir}/preview-${model}-grid2.png`});
+    }
+    // Screensaver on each model: clock, date and weather placed by that model's screensaver page.
+    // A selection change schedules its own preview request: let it land before the next refresh.
+    await Promise.all([page.waitForResponse('**/api/preview'), page.getByRole('button',{name:'Screensaver',exact:true}).click()]);
+    for (const [model, want] of Object.entries(expected)) {
+      previewReply = {status: 200, body: {...previewReply.body, model, time: '06:11', date: `Thursday ${model}`, icons: {'': 'weather-rainy'},
+        screensaver: {type: 'screensaver', commands: ['weatherUpdate~text~iid.w~~25375~Home~54°F', 'statusUpdate~~~~~~']}}};
+      await page.getByRole('button',{name:'Refresh preview',exact:true}).click();
+      await page.locator('#preview-pane .pv-screen', {hasText: `Thursday ${model}`}).waitFor();
+      const saver = await page.evaluate(() => { const s = document.querySelector('#preview-pane .pv-screen');
+        return {size: [s.style.width, s.style.height], time: s.querySelector('[data-name="tTime"]')?.textContent,
+          weather: s.querySelector('[data-name="tMainText"]')?.textContent}; });
+      assert.deepEqual(saver, {size: want.size, time: '06:11', weather: '54°F'}, model);
+      await page.locator('#preview-pane').screenshot({path: `${dir}/preview-${model}-screensaver.png`});
+    }
+    await Promise.all([page.waitForResponse('**/api/preview'), page.getByRole('button',{name:'Test Entities Card',exact:true}).click()]);
+    const unknown = await showModel('xx', 'cardEntities', 4);
+    assert.deepEqual([unknown.width, unknown.height], ['480px', '320px']);
+    assert(unknown.notes.some(n => n.includes('Unknown panel model "xx"') && n.includes('EU')), unknown.notes.join(' | '));
+    await page.locator('#preview-pane').screenshot({path: `${dir}/preview-unknown-model.png`});
     await page.setViewportSize({width:390,height:844});
     const narrowEditor = await page.locator('#visual').boundingBox(), narrowPane = await page.locator('#preview-pane').boundingBox();
     assert(narrowPane.y >= narrowEditor.y + narrowEditor.height - 1, 'pane stacks under the editor');
@@ -247,6 +310,6 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('#preview-pane').waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log('Screenshots: ' + dir);
-    console.log('Browser smoke passed: load, edit, save, backup, AppDaemon import, merge, visual editor, mobile layout; no page errors.');
+    console.log('Browser smoke passed: load, edit, save, backup, AppDaemon import, merge, visual editor, per-model preview (eu, us-l, us-p), mobile layout; no page errors.');
   } finally {if(browser) await browser.close(); server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

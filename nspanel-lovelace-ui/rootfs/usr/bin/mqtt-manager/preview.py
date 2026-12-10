@@ -203,7 +203,7 @@ SAMPLE_STATES = {s["entity_id"]: s for s in (
     _sample_state("switch.preview_sample_6", "off", friendly_name="Heater"),
 )}
 
-# Card types the offline layout can draw (see frontend/layouts/us-p.json).
+# Card types the offline layout can draw (see frontend/layouts/<model>.json). Thumbnails use us-p.
 SAMPLES = {
     "cardEntities": {"type": "cardEntities", "title": "Entities", "entities": [
         {"entity": "light.preview_sample_1"}, {"entity": "light.preview_sample_2"},
