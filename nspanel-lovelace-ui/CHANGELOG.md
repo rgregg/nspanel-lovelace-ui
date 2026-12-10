@@ -1,3 +1,7 @@
+## 4.8.13-rg.2
+
+- Web editor Preview tab: render every panel model (EU, US landscape, US portrait) from that model's own HMI layout, instead of only US portrait, and say when a card has more entities than the model's page can show.
+
 ## 4.8.13
 
 - Skip Supervisor-only base-image banner and log-level initialization in standalone containers, preventing Supervisor DNS errors and the fatal empty log_level error.
