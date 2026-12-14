@@ -41,12 +41,12 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await loaded();
     // Opens on the first screen's first page (not the screensaver), with the screen tabs in the toolbar.
     await page.getByRole('tab', {name: 'name_of_your_panel'}).and(page.locator('[aria-selected=true]')).waitFor();
-    await page.getByRole('button', {name: 'Test Entities Card', exact: true}).and(page.locator('[aria-pressed=true]')).waitFor();
+    await page.locator('#film').getByRole('option', {name: 'Test Entities Card', exact: true}).and(page.locator('[aria-selected=true]')).waitFor();
     assert.equal(await page.locator('.tab .off').count(), 0, 'heard from: no offline dot');
     // Nothing edited: no Save button. Visiting every page and the settings must not change the draft.
     assert.equal(await saveButton.isVisible(), false);
-    for (const name of ['Hidden Entities Card (hidden)', 'Screensaver', 'Test Entities Card']) {
-      const pageTab = page.getByRole('button', {name, exact: true});
+    for (const name of ['Hidden Entities Card', 'When idle', 'Test Entities Card']) {
+      const pageTab = page.locator('#film').getByRole('option', {name, exact: true});
       if (await pageTab.count()) await pageTab.first().click();
     }
     await settings(); await page.getByText('Physical buttons', {exact: true}).click(); await closeSettings();
@@ -92,10 +92,10 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.keyboard.press('ArrowRight');
     await page.getByRole('tab', {name: 'imported'}).and(page.locator('[aria-selected=true]')).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement.dataset.panel), 'imported');
-    await page.getByRole('button',{name:'Imported room',exact:true}).and(page.locator('[aria-pressed=true]')).waitFor();
-    await page.getByRole('heading',{name:'Imported room',exact:true}).waitFor();
+    await page.locator('#film').getByRole('option',{name:'Imported room',exact:true}).and(page.locator('[aria-selected=true]')).waitFor();
+    await page.getByRole('button',{name:'Page title: Imported room. Rename',exact:true}).waitFor();
     // Card type gallery: real thumbnail for Entities, sketch for the rest and for a failed thumbnail.
-    await page.getByRole('button',{name:/^Card type:/}).click();
+    await page.getByRole('button',{name:/^Page type:/}).click();
     await page.locator('.gallery-tile').first().waitFor();
     assert.equal(await page.locator('.gallery-tile').count(), 8);
     assert.equal(await page.locator('.gallery-tile', {hasText: 'Data'}).count(), 0, 'Data cards need model custom');
@@ -105,7 +105,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.screenshot({path: dir + '/gallery.png'});
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => config.nspanels.imported.cards[0].type), 'cardEntities');
-    await page.getByRole('button',{name:/^Card type:/}).click();
+    await page.getByRole('button',{name:/^Page type:/}).click();
     await page.locator('.gallery-tile', {hasText: 'Thermostat'}).click();
     assert.deepEqual(await page.evaluate(() => { const c = config.nspanels.imported.cards[0]; return [c.type, c.entities.length, c.title]; }), ['cardThermo', 1, 'Imported room']);
     // Thermostat shows its own options only; the entities stay in the YAML (JSON box) but not as a list.
@@ -121,7 +121,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     const advanced = page.getByLabel('Advanced (all card options as JSON)');
     for (let tries = 0; tries < 40 && !/light\.kitchen/.test(await advanced.inputValue()); tries += 1) await page.waitForTimeout(50);
     assert.match(await advanced.inputValue(), /light\.kitchen/);
-    await page.getByRole('button',{name:/^Card type:/}).click();
+    await page.getByRole('button',{name:/^Page type:/}).click();
     await page.locator('.gallery-tile', {hasText: 'Entities'}).click();
     await page.getByRole('heading', {name: 'Entities', exact: true}).waitFor();
     // Rename the panel: key and default topics follow, position and other settings stay.
@@ -138,15 +138,17 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.getByRole('button',{name:'Visual editor',exact:true}).click();
     // Add a card, hide it, then remove an entity with its icon button.
     await page.getByRole('tab', {name: 'lounge'}).click();
-    await page.getByRole('button',{name:'Add card',exact:true}).click();
+    await page.getByRole('button',{name:'Add page',exact:true}).click();
     await page.locator('.gallery-tile', {hasText: 'QR code'}).click();
-    await page.getByRole('heading',{name:'QR code',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Page title: QR code. Rename',exact:true}).waitFor();
     await page.getByLabel('QR code text or link').fill('https://example.com'); await page.getByLabel('QR code text or link').press('Tab');
     assert.equal(await page.evaluate(() => config.nspanels.lounge.cards.at(-1).qrCode), 'https://example.com');
     assert.equal(await page.getByText('Main entity', {exact: false}).count(), 0);
-    await page.getByLabel('Hidden card', {exact:false}).check();
-    await page.getByRole('button',{name:'QR code (hidden)',exact:true}).waitFor();
-    await page.getByRole('button',{name:'Imported room',exact:true}).click();
+    await page.getByRole('button',{name:'Page actions'}).click();
+    await page.getByRole('menuitemcheckbox',{name:'Only open by a link'}).click();
+    await page.locator('.frame[data-key=hiddenCards]', {hasText: 'QR code'}).waitFor();
+    await page.getByText('Only opened by a link from another page').waitFor();
+    await page.locator('#film').getByRole('option',{name:'Imported room',exact:true}).click();
     await page.getByRole('button',{name:'Remove entity',exact:true}).first().click();
     assert.equal(await page.getByRole('button',{name:'Remove entity',exact:true}).count(), 0);
     // Icon chooser: search the panel's icon set, pick one, keep it as mdi:<name>, remove it again.
@@ -211,7 +213,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.getByRole('button',{name:'Remove entity',exact:true}).first().click();
     // Idle behaviour: no screensaver, a default card and the idle time are plain fields on the Screensaver tab.
     // A selection change schedules its own preview request: let it land before the next refresh.
-    await Promise.all([page.waitForResponse('**/api/preview'), page.getByRole('button',{name:'Screensaver',exact:true}).click()]);
+    await Promise.all([page.waitForResponse('**/api/preview'), page.locator('#film').getByRole('option',{name:'When idle',exact:true}).click()]);
     await page.getByLabel('No screensaver', {exact:false}).check();
     await page.getByLabel('Default card', {exact:true}).selectOption({label: 'QR code (hidden card)'});
     await page.getByLabel('Idle time', {exact:false}).fill('45'); await page.getByLabel('Idle time', {exact:false}).press('Tab');
@@ -260,6 +262,81 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.setViewportSize({width:390,height:844});
     await page.screenshot({path:dir+'/editor-mobile.png',fullPage:true});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    // Filmstrip: thumbnails, keyboard, page menu, drag, compact row, undo.
+    const plainPreview = previewReply;
+    previewReply = {status: 200, body: {...previewReply.body, panel: 'lounge'}};  // previews are per screen
+    await page.setViewportSize({width:1360,height:1000});
+    await page.getByRole('tab', {name: 'lounge'}).click();
+    const frames = () => page.locator('#film .frame').evaluateAll(f => f.map(x => x.getAttribute('aria-label')));
+    const selectedFrame = () => page.locator('#film .frame[aria-selected=true]').getAttribute('aria-label');
+    assert.deepEqual(await frames(), ['When idle', 'Imported room', 'QR code']);
+    assert.equal(await page.locator('#film').getAttribute('role'), 'listbox');
+    await page.locator('#film .frame[aria-selected=true] .fthumb .pv-screen', {hasText: 'Ceiling'}).waitFor();  // drawn from the preview
+    await page.locator('#film .frame[aria-selected=true]').focus();
+    await page.keyboard.press('ArrowLeft'); assert.equal(await selectedFrame(), 'When idle');
+    await page.keyboard.press('ArrowRight'); assert.equal(await selectedFrame(), 'Imported room');
+    await page.keyboard.press('Control+d');
+    assert.deepEqual(await frames(), ['When idle', 'Imported room', 'Imported room copy', 'QR code']);
+    assert.equal(await selectedFrame(), 'Imported room copy');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Imported room copy', 'focus follows');
+    await page.keyboard.press('Alt+ArrowLeft');
+    assert.deepEqual(await frames(), ['When idle', 'Imported room copy', 'Imported room', 'QR code']);
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await frames(), ['When idle', 'Imported room', 'QR code']);
+    await page.getByRole('button', {name: 'Undo'}).click();
+    assert.deepEqual(await frames(), ['When idle', 'Imported room copy', 'Imported room', 'QR code']);
+    assert.equal(await selectedFrame(), 'Imported room copy', 'undo restores the selection');
+    await page.locator('#film .frame[aria-selected=true]').focus();
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await frames(), ['When idle', 'Imported room', 'Imported room copy', 'QR code'], 'Ctrl+Z undoes the move');
+    await page.keyboard.press('Control+Shift+z');
+    assert.deepEqual(await frames(), ['When idle', 'Imported room copy', 'Imported room', 'QR code'], 'Ctrl+Shift+Z redoes it');
+    // Rename by clicking the title; the page menu moves it and makes it link-only.
+    await page.getByRole('button', {name: 'Page title: Imported room copy. Rename'}).click();
+    await page.getByLabel('Page title').fill('Den'); await page.getByLabel('Page title').press('Enter');
+    await page.locator('#film').getByRole('option', {name: 'Den', exact: true}).waitFor();
+    await page.getByRole('button', {name: 'Page actions'}).click();
+    assert.equal(await page.getByRole('menuitem', {name: /Move earlier/}).isDisabled(), true);
+    await page.getByRole('menuitem', {name: /Move later/}).click();
+    assert.deepEqual(await frames(), ['When idle', 'Imported room', 'Den', 'QR code']);
+    await page.getByRole('button', {name: 'Page actions'}).click();
+    await page.keyboard.press('Escape');
+    await page.locator('#popup').waitFor({state: 'detached'});
+    // Edit as YAML: every option of the page, applied as one edit.
+    await page.getByRole('button', {name: 'Page actions'}).click();
+    await page.getByRole('menuitem', {name: 'Edit as YAML'}).click();
+    await page.waitForFunction(() => document.getElementById('page-yaml').value.includes('title: Den'));
+    await page.locator('#page-yaml').fill('type: cardQR\ntitle: Den\nqrCode: hello\n');
+    await page.getByRole('button', {name: 'Apply to draft'}).click();
+    await page.locator('#page-yaml-dialog').waitFor({state: 'hidden'});
+    assert.deepEqual(await page.evaluate(() => config.nspanels.lounge.cards[1]), {type: 'cardQR', title: 'Den', qrCode: 'hello'});
+    await page.getByRole('button', {name: 'Page actions'}).click();
+    await page.getByRole('menuitem', {name: 'Edit as YAML'}).click();
+    await page.locator('#page-yaml').fill('title: no type\n');
+    await page.getByRole('button', {name: 'Apply to draft'}).click();
+    await page.getByText('A page needs a type').waitFor();
+    await page.getByRole('button', {name: 'Cancel'}).and(page.locator('#page-yaml-cancel')).click();
+    // Drag a page into the link-only group and back.
+    const dragTo = async (from, to, after) => {
+      const a = await page.locator('#film').getByRole('option', {name: from, exact: true}).boundingBox(), b = await page.locator('#film').getByRole('option', {name: to, exact: true}).boundingBox();
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
+      await page.mouse.move(b.x + b.width * (after ? 0.85 : 0.15), b.y + b.height / 2, {steps: 8}); await page.mouse.up();
+    };
+    await dragTo('Den', 'QR code', true);
+    assert.deepEqual(await page.evaluate(() => config.nspanels.lounge.hiddenCards.map(c => c.title)), ['QR code', 'Den']);
+    await dragTo('Den', 'Imported room', false);
+    assert.deepEqual(await frames(), ['When idle', 'Den', 'Imported room', 'QR code']);
+    // Scrolling folds the strip into one row; undo everything back to the saved file.
+    await page.setViewportSize({width:1360,height:600});
+    await page.evaluate(() => { document.body.style.minHeight = '3000px'; scrollTo(0, 400); });
+    await page.locator('#filmstrip.compact').waitFor();
+    assert((await page.locator('#filmstrip').boundingBox()).height <= 60, 'compact strip is one row');
+    await page.screenshot({path: dir + '/filmstrip-compact.png'});
+    await page.evaluate(() => { scrollTo(0, 0); document.body.style.minHeight = ''; });
+    await page.setViewportSize({width:1360,height:1000});
+    await page.evaluate(() => { while (dirty) { const before = draftJson(); undo(); if (draftJson() === before) break; } });
+    await page.locator('#status', {hasText: 'All changes applied'}).waitFor();
+    previewReply = plainPreview;
     // Entity picker: search by name, keyboard select, domain filter and plain-text fallback.
     await page.setViewportSize({width:1360,height:1000});
     await page.evaluate(() => { window.pickedValue = null; document.body.append(EntityPicker.create({value: '', domains: ['light'], label: 'Test entity', onChange: v => { window.pickedValue = v; }})); });
@@ -288,16 +365,16 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     // Closing the gallery while it is still loading must not leave the + button stuck.
     thumbDelay = 1500;
     await page.reload(); await loaded();
-    await page.getByRole('button',{name:'Add card',exact:true}).click();
+    await page.getByRole('button',{name:'Add page',exact:true}).click();
     await page.locator('#card-gallery').waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#card-gallery').waitFor({state:'hidden'});
-    await page.getByRole('button',{name:'Add card',exact:true}).and(page.locator(':enabled')).waitFor({timeout: 1000});
+    await page.getByRole('button',{name:'Add page',exact:true}).and(page.locator(':enabled')).waitFor({timeout: 1000});
     thumbDelay = 0;
     // Live preview pane: beside the editor on wide screens, below it on narrow ones, tracks the selected card.
     await page.setViewportSize({width:1360,height:1000});
     await page.locator('#preview-pane .pv-screen').waitFor();
-    await page.getByRole('button',{name:'Test Entities Card',exact:true}).click();
+    await page.locator('#film').getByRole('option',{name:'Test Entities Card',exact:true}).click();
     await page.locator('#preview-pane .pv-screen', {hasText: 'Ceiling'}).waitFor();
     const editorBox = await page.locator('#visual').boundingBox(), paneBox = await page.locator('#preview-pane').boundingBox();
     assert(paneBox.x >= editorBox.x + editorBox.width - 1, 'pane is to the right of the editor');
@@ -373,7 +450,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     }
     // Screensaver on each model: clock, date and weather placed by that model's screensaver page.
     // A selection change schedules its own preview request: let it land before the next refresh.
-    await Promise.all([page.waitForResponse('**/api/preview'), page.getByRole('button',{name:'Screensaver',exact:true}).click()]);
+    await Promise.all([page.waitForResponse('**/api/preview'), page.locator('#film').getByRole('option',{name:'When idle',exact:true}).click()]);
     for (const [model, want] of Object.entries(expected)) {
       previewReply = {status: 200, body: {...previewReply.body, model, time: '06:11', date: `Thursday ${model}`, icons: {'': 'weather-rainy'},
         screensaver: {type: 'screensaver', commands: ['weatherUpdate~text~iid.w~~25375~Home~54°F', 'statusUpdate~~~~~~']}}};
@@ -385,7 +462,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
       assert.deepEqual(saver, {size: want.size, time: '06:11', weather: '54°F'}, model);
       await page.locator('#preview-pane').screenshot({path: `${dir}/preview-${model}-screensaver.png`});
     }
-    await Promise.all([page.waitForResponse('**/api/preview'), page.getByRole('button',{name:'Test Entities Card',exact:true}).click()]);
+    await Promise.all([page.waitForResponse('**/api/preview'), page.locator('#film').getByRole('option',{name:'Test Entities Card',exact:true}).click()]);
     const unknown = await showModel('xx', 'cardEntities', 4);
     assert.deepEqual([unknown.width, unknown.height], ['480px', '320px']);
     assert(unknown.notes.some(n => n.includes('Unknown panel model "xx"') && n.includes('EU')), unknown.notes.join(' | '));
@@ -456,7 +533,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.getByLabel('TFT firmware updates').waitFor({state: 'detached'});
     assert.equal(await page.locator('#settings-sheet details.panel-buttons').count(), 0, 'no buttons for custom');
     await closeSettings();
-    await page.getByRole('button', {name: 'Add card'}).click();
+    await page.getByRole('button', {name: 'Add page'}).click();
     await page.locator('.gallery-tile', {hasText: 'Data (custom firmware)'}).waitFor();
     await page.locator('#gallery-cancel').click();
     await settings();
@@ -483,6 +560,6 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('#preview-pane').waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log('Screenshots: ' + dir);
-    console.log('Browser smoke passed: load (first page), screen tabs, save states, unchanged save keeps the file, save errors, Ctrl+S, edit, save, backup, AppDaemon import, merge, visual editor, screen settings sheet, per-model preview (eu, us-l, us-p, custom) incl. thermostat, model custom settings, mobile layout; no page errors.');
+    console.log('Browser smoke passed: load (first page), screen tabs, filmstrip (thumbnails, keys, page menu, drag, compact, undo/redo), save states, unchanged save keeps the file, save errors, Ctrl+S, edit, save, backup, AppDaemon import, merge, visual editor, screen settings sheet, per-model preview (eu, us-l, us-p, custom) incl. thermostat, model custom settings, mobile layout; no page errors.');
   } finally {if(browser) await browser.close(); server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

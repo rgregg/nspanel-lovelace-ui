@@ -1,3 +1,9 @@
+## 4.8.13-rg.8
+
+- Web editor, step 2 of 5: a filmstrip of the screen's pages replaces the row of page buttons. Each page is shown as a real thumbnail: the preview's own drawing, and for `model: custom` panels the firmware's own drawing. When idle (the screensaver) comes first and pages opened only by a link come last. Drag a page to reorder it, or into or out of the "Opened by a link" group. Once you scroll, the strip folds into one row of chips.
+- Page header: click the title to rename it; the type chip changes the type; the ⋮ menu has Rename, Change page type, Duplicate, Move earlier/later, Only open by a link, Edit as YAML (every option of the page) and Delete.
+- Undo and redo for every edit (Ctrl+Z, Ctrl+Shift+Z); deleting a page offers Undo. Filmstrip keys: ←/→ select, Alt+←/→ move, Ctrl+D duplicate, Delete, F2 rename, Enter goes to the page's settings. The ⋮ menu lists every shortcut.
+
 ## 4.8.13-rg.7
 
 - Web editor, new look (step 1 of 5): styled like Home Assistant (Roboto, bundled with the add-on, and Home Assistant's colours, light and dark). Screens are tabs in the toolbar, with a dot on a screen not heard from since the add-on started (new `/api/status`) and on a screen with unsaved edits. The editor opens on the first page of the first screen, and on the first page of a screen you switch to.

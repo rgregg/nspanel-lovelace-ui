@@ -159,7 +159,52 @@
     if (!action.service && !action.entity) delete entry[gesture]; else entry[gesture] = action;
   }
 
-  const api = {validPanelName, PANEL_MODELS, isCustomModel, cardTypeAllowed, renamePanel, toggleMode, newPanel, cardList, moveCard, setHidden, addCard, deleteCard, domainsFor,
+  // Pages in filmstrip order: the visible ones, then those opened only by a link (hiddenCards).
+  // A copy goes right after its original; it gets no navigation key (links keep pointing at the original).
+  function duplicateCard(panel, key, index) {
+    const copy = JSON.parse(JSON.stringify(panel[key][index]));
+    delete copy.key;
+    if (copy.title) copy.title = `${copy.title} copy`;
+    panel[key].splice(index + 1, 0, copy);
+    return {key, index: index + 1};
+  }
+  // Moves a page to position `to.index` of list `to.key` (cards or hiddenCards); returns where it ended up.
+  function movePage(panel, from, to) {
+    const source = panel[from.key];
+    if (!Array.isArray(source) || from.index < 0 || from.index >= source.length) return from;
+    const [card] = source.splice(from.index, 1);
+    const target = panel[to.key] ||= [];
+    const index = Math.max(0, Math.min(to.index, target.length));
+    target.splice(index, 0, card);
+    if (!source.length && from.key === "hiddenCards") delete panel.hiddenCards;
+    return {key: to.key, index};
+  }
+  // The page before or after a selection in filmstrip order ("saver", the When idle page, comes first).
+  function neighbour(panel, selection, step) {
+    const order = ["saver", ...cardList(panel).map(e => ({key: e.key, index: e.index}))];
+    const at = order.findIndex(s => s === selection || (s !== "saver" && selection !== "saver" && s.key === selection?.key && s.index === selection?.index));
+    return order[Math.max(0, Math.min(order.length - 1, (at < 0 ? 0 : at) + step))];
+  }
+
+  // Undo history: snapshots of the draft (JSON text plus what was selected), newest last.
+  function createHistory(limit = 100) { return {undo: [], redo: [], limit}; }
+  function record(history, before) {
+    history.undo.push(before);
+    if (history.undo.length > history.limit) history.undo.shift();
+    history.redo.length = 0;
+  }
+  function stepBack(history, current) {
+    if (!history.undo.length) return null;
+    history.redo.push(current);
+    return history.undo.pop();
+  }
+  function stepForward(history, current) {
+    if (!history.redo.length) return null;
+    history.undo.push(current);
+    return history.redo.pop();
+  }
+
+  const api = {duplicateCard, movePage, neighbour, createHistory, record, stepBack, stepForward, validPanelName, PANEL_MODELS, isCustomModel, cardTypeAllowed, renamePanel, toggleMode, newPanel, cardList, moveCard, setHidden, addCard, deleteCard, domainsFor,
     iconName, iconValue, colorHex, colorValue, filterIcons, linkKey, linkTargets, ensureKey, moveItem, dropIndex,
     GESTURES, servicesFor, defaultService, buttonMode, setButtonMode, buttonAction, setButtonAction};
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.EditorModel = api;

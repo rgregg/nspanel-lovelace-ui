@@ -321,6 +321,36 @@
       "Content is exactly what the panel will be sent, using current Home Assistant states.", "pv-note"));
     if (!customView.screenshotSrc) root.append(note("To compare with the live screen, add the panel's address and admin password to panel_devices.yaml (see the add-on's documentation).", "pv-note"));
   }
+  // A small drawing of one page (a card selection, or "saver") from a preview result, for the filmstrip:
+  // the same drawing as the pane, scaled to fit maxWidth x maxHeight. Null when it cannot be drawn here.
+  async function thumbnail(result, selection, maxWidth, maxHeight) {
+    const card = selection === "saver" ? null : result.cards.find(c => c.hidden === (selection.key === "hiddenCards") && c.index === selection.index);
+    if (selection !== "saver" && !card) return null;
+    if (result.model === "custom") {
+      const lib = await window.NSScreenPreview.load();
+      const saved = data; data = result;
+      let board, payloads;
+      try { [board] = chooseBoard(lib.BOARDS, lib.boardForScreen); payloads = customPayloads(selection); } finally { data = saved; }
+      if (!payloads) return null;
+      const canvas = element("canvas", undefined, "thumb-canvas");
+      const info = await window.NSScreenPreview.snapshot(board, payloads, canvas, maxWidth, maxHeight);
+      canvas.dataset.width = info.width; canvas.dataset.height = info.height;
+      return canvas;
+    }
+    if (card && !DRAWABLE.has(card.type)) return null;
+    const layout = await loadLayout(layoutModel(result.model));
+    const saved = data; data = result;
+    let screen;
+    try { screen = selection === "saver" ? renderScreensaver(layout, result.screensaver || {}) : renderCard(layout, card); } finally { data = saved; }
+    const width = parseFloat(screen.style.width) || 320, height = parseFloat(screen.style.height) || 480;
+    const scale = Math.min(maxWidth / width, maxHeight / height);
+    const frame = element("div", undefined, "thumb-dom");
+    Object.assign(frame.style, {width: `${Math.round(width * scale)}px`, height: `${Math.round(height * scale)}px`});
+    Object.assign(screen.style, {transform: `scale(${scale})`, transformOrigin: "top left"});
+    frame.dataset.width = width; frame.dataset.height = height;
+    frame.append(screen);
+    return frame;
+  }
   // How many entities a card page has room for, and how many the card sent (six fields each from field 14).
   function slotCount(page) {
     const names = new Set(page.components.map(c => c.name));
@@ -358,8 +388,11 @@
     async show(yaml, panel, selection, isCurrent) {
       const result = await api("preview", {yaml, panel: panel || null});
       if (!isCurrent()) return;  // a newer request superseded this one
-      data = result; await paint(selection);
+      data = result;
+      window.onPreviewData?.(result);
+      await paint(selection);
     },
+    thumbnail,
     error(text) {
       $("preview-pane").replaceChildren(previewBar(), note(`Preview unavailable: ${text}`, "pv-errors"));
     },

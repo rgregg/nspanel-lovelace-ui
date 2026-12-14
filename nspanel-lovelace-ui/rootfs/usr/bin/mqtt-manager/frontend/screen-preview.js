@@ -167,5 +167,21 @@
   }
 
   if (!customElements.get("nspanel-screen-preview")) customElements.define("nspanel-screen-preview", ScreenPreview);
-  window.NSScreenPreview = {load, boards: () => load().then(m => m.BOARDS), boardForScreen: (s, b) => load().then(m => m.boardForScreen(s, b))};
+  // A still of the page for `payloads`, scaled into `canvas` (at most maxWidth x maxHeight): the filmstrip's
+  // thumbnails. Resolves with the screen's size and the firmware's lint for the page.
+  async function snapshot(board, payloads, canvas, maxWidth, maxHeight) {
+    const screen = await screenFor(board);
+    const full = document.createElement("canvas");
+    screen.reset().feed(payloads.map(String)).advance(200);
+    screen.draw(full);
+    screen.events();
+    const lint = screen.lint();
+    const scale = Math.min(maxWidth / screen.width, maxHeight / screen.height);
+    canvas.width = Math.round(screen.width * scale); canvas.height = Math.round(screen.height * scale);
+    const context = canvas.getContext("2d");
+    context.imageSmoothingQuality = "high";
+    context.drawImage(full, 0, 0, canvas.width, canvas.height);
+    return {width: screen.width, height: screen.height, lint};
+  }
+  window.NSScreenPreview = {load, snapshot, boards: () => load().then(m => m.BOARDS), boardForScreen: (s, b) => load().then(m => m.boardForScreen(s, b))};
 })();

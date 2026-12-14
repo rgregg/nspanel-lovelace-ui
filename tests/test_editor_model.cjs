@@ -148,3 +148,31 @@ for (const type of TYPES) {
   assert.equal(M.cardTypeAllowed({}, type), type !== 'cardData', type);
 }
 console.log('device types ok');
+
+// filmstrip: duplicate, move between groups, neighbours, undo history
+{
+  const p = {cards: [{type: 'cardEntities', title: 'A', key: 'a', entities: [{entity: 'light.x'}]}, {type: 'cardQR', title: 'B'}], hiddenCards: [{type: 'cardGrid', title: 'H'}]};
+  assert.deepEqual(M.duplicateCard(p, 'cards', 0), {key: 'cards', index: 1});
+  assert.deepEqual(p.cards.map(c => c.title), ['A', 'A copy', 'B']);
+  assert.equal(p.cards[1].key, undefined, 'the copy has no navigation key');
+  p.cards[1].entities[0].entity = 'light.y';
+  assert.equal(p.cards[0].entities[0].entity, 'light.x', 'deep copy');
+  assert.deepEqual(M.movePage(p, {key: 'cards', index: 2}, {key: 'hiddenCards', index: 0}), {key: 'hiddenCards', index: 0});
+  assert.deepEqual(p.hiddenCards.map(c => c.title), ['B', 'H']);
+  assert.deepEqual(M.movePage(p, {key: 'hiddenCards', index: 1}, {key: 'cards', index: 0}), {key: 'cards', index: 0});
+  assert.deepEqual(p.cards.map(c => c.title), ['H', 'A', 'A copy']);
+  assert.deepEqual(M.movePage(p, {key: 'cards', index: 9}, {key: 'cards', index: 0}), {key: 'cards', index: 9}, 'out of range: unchanged');
+  assert.deepEqual(M.neighbour(p, 'saver', 1), {key: 'cards', index: 0});
+  assert.deepEqual(M.neighbour(p, {key: 'cards', index: 0}, -1), 'saver');
+  assert.deepEqual(M.neighbour(p, {key: 'cards', index: 2}, 1), {key: 'hiddenCards', index: 0});
+  assert.deepEqual(M.neighbour(p, {key: 'hiddenCards', index: 0}, 1), {key: 'hiddenCards', index: 0}, 'stops at the end');
+  const h = M.createHistory(2);
+  M.record(h, 's0'); M.record(h, 's1'); M.record(h, 's2');
+  assert.deepEqual(h.undo, ['s1', 's2'], 'bounded');
+  assert.equal(M.stepBack(h, 's3'), 's2');
+  assert.equal(M.stepForward(h, 's2'), 's3');
+  assert.equal(M.stepForward(h, 's3'), null);
+  M.stepBack(h, 's3'); M.record(h, 'new');
+  assert.deepEqual(h.redo, [], 'a new edit clears redo');
+}
+console.log('filmstrip ok');

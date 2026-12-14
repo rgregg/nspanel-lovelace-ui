@@ -29,9 +29,28 @@ function message(text, error = false) { toast(text, {error}); }
 // Objects shown in the form before they exist in the draft (a missing screensaver section): they join the draft
 // on the first edit, so merely opening a page never changes the configuration.
 let attachOnEdit = [];
+// Undo: every change to the draft records the state before it (with what was selected then).
+let history = EditorModel.createHistory(), lastState = {json: "", selected: undefined, selectedCard: "saver"};
+const snapshot = () => ({json: draftJson(), selected, selectedCard});
 function changed() {
   for (const [parent, key, object] of attachOnEdit) if (parent[key] === undefined && Object.keys(object).length) parent[key] = object;
+  const now = draftJson();
+  if (!yamlMode && now !== lastState.json) { EditorModel.record(history, lastState); lastState = snapshot(); }
   updateStatus(); schedulePreview();
+}
+function restore(state) {
+  config = JSON.parse(state.json); selected = state.selected; selectedCard = state.selectedCard; lastState = state;
+  render(); updateStatus();
+}
+function undo() {
+  if (yamlMode) return;
+  const state = EditorModel.stepBack(history, snapshot());
+  if (state) { restore(state); toast("Undone.", {actionLabel: "Redo", onAction: redo}); }
+}
+function redo() {
+  if (yamlMode) return;
+  const state = EditorModel.stepForward(history, snapshot());
+  if (state) { restore(state); toast("Redone."); }
 }
 function draftJson() { return JSON.stringify(config); }
 function isDirty() { return yamlMode ? $("yaml").value !== saved.yaml : draftJson() !== saved.json; }
@@ -116,23 +135,6 @@ function iconButton(icon, label, callback, cls) {
   button.firstChild.setAttribute("aria-hidden", "true");
   button.setAttribute("aria-label", label); button.title = label;
   return button;
-}
-// A heading with a pencil that swaps it for an input; Enter or leaving the box commits, Escape cancels.
-function editableTitle(text, fallback, label, commit, level = "h2") {
-  const box = element("div", undefined, "title-edit"), heading = element(level, text || fallback);
-  const pencil = iconButton("pencil", label, () => {
-    const input = element("input"); input.value = text || ""; input.setAttribute("aria-label", label); input.placeholder = fallback;
-    let done = false;
-    const finish = save => {
-      if (done) return; done = true;
-      if (save) { try { commit(input.value.trim()); } catch (error) { message(error.message, true); render(); } } else render();
-    };
-    input.onkeydown = event => { if (event.key === "Enter") finish(true); else if (event.key === "Escape") finish(false); };
-    input.onblur = () => finish(true);
-    box.replaceChildren(input); input.focus(); input.select();
-  });
-  box.append(heading, pencil);
-  return box;
 }
 function setOrDelete(object, key, value) { if (value === "" || value === undefined || (Array.isArray(value) && !value.length)) delete object[key]; else object[key] = value; changed(); }
 // A swatch that opens the browser's colour picker, plus a reset when a colour is set. Templates ("ha:...") and
@@ -272,37 +274,133 @@ function entities(parent, card, title = "Entities") {
     }, "add"));
   parent.append(buttons);
 }
-function cardTab(panel, entry) {
-  const label = entry.card.title || (window.CARD_INFO?.[entry.card.type]?.label ?? entry.card.type);
-  const tab = action(entry.key === "hiddenCards" ? `${label} (hidden)` : label, () => { selectedCard = {key: entry.key, index: entry.index}; render(); }, "tab");
-  const current = selectedCard !== "saver" && selectedCard.key === entry.key && selectedCard.index === entry.index;
-  tab.setAttribute("aria-pressed", String(current));
-  return tab;
+// Page types: their icon in the filmstrip and the page header.
+const TYPE_ICONS = {cardEntities: "format-list-bulleted", cardGrid: "view-grid-outline", cardGrid2: "view-grid-plus-outline", cardThermo: "thermostat",
+  cardMedia: "music", cardAlarm: "shield-home-outline", cardQR: "qrcode", cardPower: "lightning-bolt-outline", cardChart: "chart-line",
+  cardUnlock: "lock-open-outline", cardData: "chart-box-outline", saver: "weather-night"};
+const typeLabel = type => CARD_INFO[type]?.label ?? type ?? "Page";
+const pageTitle = card => card.title || typeLabel(card.type);
+// A floating menu (the page's ⋮ menu): items are {label, icon, run, disabled, checked, danger, kbd}, or "-" for a divider.
+function popupMenu(anchor, items) {
+  closePopup();
+  const list = element("div", undefined, "menu-list popup open"); list.id = "popup"; list.setAttribute("role", "menu");
+  for (const item of items) {
+    if (item === "-") { list.append(element("hr")); continue; }
+    const button = element("button", undefined, item.danger ? "danger" : ""); button.type = "button";
+    button.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemcheckbox");
+    if (item.checked !== undefined) button.setAttribute("aria-checked", String(item.checked));
+    button.append(mdi(item.checked ? "checkbox-marked-outline" : item.checked === false ? "checkbox-blank-outline" : item.icon), item.label);
+    if (item.kbd) button.append(element("kbd", item.kbd));
+    button.disabled = !!item.disabled;
+    button.onclick = async () => { closePopup(); anchor.focus(); try { await item.run(); } catch (error) { message(error.message, true); } };
+    list.append(button);
+  }
+  document.body.append(list);
+  const box = anchor.getBoundingClientRect(), width = list.offsetWidth, height = list.offsetHeight;
+  list.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, box.right - width))}px`;
+  list.style.top = `${box.bottom + height + 8 > innerHeight ? Math.max(8, box.top - height - 4) : box.bottom + 4}px`;
+  anchor.setAttribute("aria-expanded", "true");
+  list.onkeydown = event => {
+    const buttons = [...list.querySelectorAll("button:not(:disabled)")], at = buttons.indexOf(document.activeElement);
+    if (event.key === "Escape") { closePopup(); anchor.focus(); event.preventDefault(); event.stopPropagation(); }
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") { buttons[(at + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus(); event.preventDefault(); }
+  };
+  list.querySelector("button:not(:disabled)")?.focus();
+  popupAnchor = anchor;
+}
+let popupAnchor = null;
+function closePopup() { $("popup")?.remove(); popupAnchor?.setAttribute("aria-expanded", "false"); popupAnchor = null; }
+document.addEventListener("click", event => { if ($("popup") && !$("popup").contains(event.target) && !popupAnchor?.contains(event.target)) closePopup(); });
+window.addEventListener("resize", closePopup);
+
+// Page actions, shared by the ⋮ menu, the filmstrip's keys and their shortcuts.
+function deletePage(panel, selection) {
+  const card = panel[selection.key][selection.index];
+  EditorModel.deleteCard(panel, selection.key, selection.index);
+  selectedCard = EditorModel.neighbour(panel, {key: selection.key, index: Math.max(0, selection.index - 1)}, 0);
+  if (!(panel[selectedCard?.key] || [])[selectedCard?.index]) selectedCard = firstPage(panel);
+  changed(); render();
+  toast(`Page "${pageTitle(card)}" deleted.`, {actionLabel: "Undo", onAction: undo});
+}
+function duplicatePage(panel, selection) { selectedCard = EditorModel.duplicateCard(panel, selection.key, selection.index); changed(); render(); focusFrame(); }
+function shiftPage(panel, selection, step) {
+  const index = EditorModel.moveCard(panel, selection.key, selection.index, step);
+  if (index === selection.index) return;
+  selectedCard = {key: selection.key, index}; changed(); render(); focusFrame(); flashFrame();
+}
+function setLinkOnly(panel, selection, on) { selectedCard = EditorModel.setHidden(panel, selection.key, selection.index, on); changed(); render(); }
+async function changeType(panel, card) {
+  const type = await CardGallery.choose(card.type, panel);
+  if (type && type !== card.type) { card.type = type; changed(); render(); }
+}
+function renamePage(head, card) {
+  const input = element("input", undefined, "title"); input.value = card.title || ""; input.placeholder = typeLabel(card.type);
+  input.setAttribute("aria-label", "Page title");
+  const heading = head.querySelector(".ptitle");
+  let done = false;
+  const finish = commit => {
+    if (done) return; done = true;
+    if (commit && input.value.trim() !== (card.title || "")) { if (input.value.trim()) card.title = input.value.trim(); else delete card.title; changed(); }
+    render(); document.querySelector(".ptitle")?.focus();
+  };
+  // preventDefault: the Enter must not go on to "click" the title button that gets the focus back.
+  input.onkeydown = event => {
+    if (event.key === "Enter") { event.preventDefault(); finish(true); }
+    else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(false); }
+  };
+  input.onblur = () => finish(true);
+  heading.replaceWith(input); input.focus(); input.select();
+}
+// A page as YAML, for options the form does not show; applied to the draft like any edit.
+async function pageYaml(panel, selection) {
+  const card = panel[selection.key][selection.index], dialog = $("page-yaml-dialog"), area = $("page-yaml");
+  area.value = (await api("serialize", {config: card})).yaml; $("page-yaml-error").textContent = "";
+  $("page-yaml-title").textContent = `${pageTitle(card)} as YAML`;
+  $("page-yaml-apply").onclick = async () => {
+    try {
+      const value = (await api("parse", {yaml: area.value})).config;
+      if (Object.keys(value).some(key => unsafeKeys.has(key))) throw new Error("Reserved property name.");
+      if (typeof value.type !== "string") throw new Error("A page needs a type, such as type: cardEntities.");
+      panel[selection.key][selection.index] = value; dialog.close(); changed(); render();
+    } catch (error) { $("page-yaml-error").textContent = error.message; }
+  };
+  dialog.showModal(); area.focus();
+}
+function pageMenu(button, panel, selection) {
+  const card = panel[selection.key][selection.index], list = panel[selection.key], hidden = selection.key === "hiddenCards";
+  popupMenu(button, [
+    {label: "Rename", icon: "rename-box-outline", kbd: "F2", run: () => renamePage(button.closest(".card-head"), card)},
+    {label: "Change page type", icon: "swap-horizontal", run: () => changeType(panel, card)},
+    {label: "Duplicate", icon: "content-copy", kbd: "Ctrl D", run: () => duplicatePage(panel, selection)},
+    {label: "Move earlier", icon: "arrow-left", kbd: "Alt ←", disabled: selection.index === 0, run: () => shiftPage(panel, selection, -1)},
+    {label: "Move later", icon: "arrow-right", kbd: "Alt →", disabled: selection.index >= list.length - 1, run: () => shiftPage(panel, selection, 1)},
+    {label: "Only open by a link", checked: hidden, run: () => setLinkOnly(panel, selection, !hidden)},
+    "-",
+    {label: "Edit as YAML", icon: "code-braces", run: () => pageYaml(panel, selection)},
+    {label: "Delete page", icon: "delete-outline", kbd: "Del", danger: true, run: () => deletePage(panel, selection)},
+  ]);
+}
+function pageHeader(box, panel, selection) {
+  const card = panel[selection.key][selection.index], head = element("div", undefined, "card-head");
+  const title = element("button", undefined, "ptitle"); title.type = "button";
+  title.append(element("h2", pageTitle(card))); title.title = "Rename";
+  title.setAttribute("aria-label", `Page title: ${pageTitle(card)}. Rename`);
+  title.onclick = () => renamePage(head, card);
+  const chip = element("button", undefined, "typechip"); chip.type = "button";
+  chip.append(mdi(TYPE_ICONS[card.type] || "card-outline"), typeLabel(card.type));
+  chip.setAttribute("aria-label", `Page type: ${typeLabel(card.type)}. Change`);
+  chip.onclick = () => changeType(panel, card);
+  const more = element("button", undefined, "ib"); more.type = "button"; more.append(mdi("dots-vertical"));
+  more.setAttribute("aria-label", "Page actions"); more.title = "Page actions"; more.setAttribute("aria-haspopup", "menu"); more.setAttribute("aria-expanded", "false");
+  more.onclick = event => { event.stopPropagation(); if ($("popup")) closePopup(); else pageMenu(more, panel, selection); };
+  head.append(title, chip, more); box.append(head);
+  if (selection.key === "hiddenCards") box.append(element("p", "Only opened by a link from another page (it is not in the screen's swipe order).", "sub link-only"));
 }
 function cardEditor(view, panel) {
   const {key, index} = selectedCard, card = panel[key][index];
-  const box = element("article", undefined, "card"), head = element("div", undefined, "card-heading");
-  head.append(editableTitle(card.title, card.type, "Edit card title", value => { if (value) card.title = value; else delete card.title; changed(); render(); }, "h3"));
-  const controls = element("div", undefined, "actions");
-  controls.append(
-    iconButton("chevron-left", "Move card earlier", () => { selectedCard = {key, index: EditorModel.moveCard(panel, key, index, -1)}; changed(); render(); }),
-    iconButton("chevron-right", "Move card later", () => { selectedCard = {key, index: EditorModel.moveCard(panel, key, index, 1)}; changed(); render(); }),
-    iconButton("trash-can-outline", "Delete card", () => {
-      if (!confirm("Remove this card from the draft?")) return;
-      EditorModel.deleteCard(panel, key, index); selectedCard = {key, index: Math.max(0, index - 1)}; changed(); render();
-    }, "danger"));
-  head.append(controls); box.append(head);
-  const hidden = element("label", "Hidden card (reached by navigation only)", "check"), checkbox = element("input");
-  checkbox.type = "checkbox"; checkbox.checked = key === "hiddenCards";
-  checkbox.onchange = () => { selectedCard = EditorModel.setHidden(panel, key, index, checkbox.checked); changed(); render(); };
-  hidden.prepend(checkbox); box.append(hidden);
+  const box = element("article", undefined, "card page-card");
+  pageHeader(box, panel, selectedCard);
   const fields = element("div", undefined, "fields");
-  const typeLabel = element("label", "Card type"), typeButton = action(CARD_INFO[card.type]?.label ?? card.type, async () => {
-    const type = await CardGallery.choose(card.type, panel);
-    if (type && type !== card.type) { card.type = type; changed(); render(); }
-  }, "type-button");
-  typeButton.setAttribute("aria-label", `Card type: ${CARD_INFO[card.type]?.label ?? card.type}. Change`);
-  typeLabel.append(typeButton); fields.append(typeLabel);
   const info = CARD_INFO[card.type];
   // A card type we do not know keeps the generic fields; known types show only what they use.
   for (const spec of info ? info.fields : [{key: "key", label: "Navigation key", kind: "text"}, {key: "entity", label: "Main entity", kind: "entity"}]) optionField(fields, card, spec);
@@ -314,7 +412,8 @@ function cardEditor(view, panel) {
 function saverEditor(view, panel) {
   const screen = element("article", undefined, "card"), saver = panel.screensaver ?? {};
   if (!panel.screensaver) attachOnEdit.push([panel, "screensaver", saver]);
-  screen.append(element("h3", "Screensaver"));
+  const head = element("div", undefined, "card-head"); head.append(element("h2", "When idle")); screen.append(head);
+  screen.classList.add("page-card");
   const fields = element("div", undefined, "fields");
   field(fields, saver, "type", "Screensaver style", ["screensaver", "screensaver2", "screensaver3"]);
   screen.append(fields);
@@ -512,25 +611,133 @@ function renderScreenbar(panel) {
   settings.onclick = openSettings;
   bar.append(show, settings);
 }
-function renderPanel(view, panel) {
-  const cards = EditorModel.cardList(panel), strip = element("div", undefined, "strip");
-  if (selectedCard !== "saver" && !(panel[selectedCard?.key] || [])[selectedCard?.index]) selectedCard = firstPage(panel);
-  for (const entry of cards) strip.append(cardTab(panel, entry));
-  strip.append(iconButton("plus", "Add card", async () => {
+// The filmstrip: every page of the screen as a thumbnail, in swipe order. When idle comes first, then the pages,
+// then those only opened by a link. Thumbnails are the preview's own drawings, refreshed with every preview.
+const thumbs = new WeakMap();  // page (card object, or the panel for When idle) -> its last thumbnail
+let thumbSeq = 0;
+function thumbBox(panel) {
+  if (panel.model === "us-p" || (!panel.model)) return [59, 88, "portrait"];
+  const screen = panelState(selected)?.device?.screen || "";
+  return screen === "1024x600" ? [102, 60, "wide"] : [100, 60, "landscape"];
+}
+const sameSelection = (a, b) => a === b || (a !== "saver" && b !== "saver" && a?.key === b?.key && a?.index === b?.index);
+const selectionId = sel => sel === "saver" ? "page-saver" : `page-${sel.key}-${sel.index}`;
+function frameFor(panel, selection, caption, icon, thing) {
+  const frame = element("div", undefined, "frame"), selectedNow = sameSelection(selection, selectedCard);
+  frame.id = selectionId(selection); frame.setAttribute("role", "option"); frame.setAttribute("aria-selected", String(selectedNow));
+  frame.tabIndex = selectedNow ? 0 : -1; frame.dataset.key = selection === "saver" ? "saver" : selection.key; frame.dataset.index = selection === "saver" ? "" : selection.index;
+  const box = element("span", undefined, "fthumb"), cached = thumbs.get(thing);
+  if (cached) box.append(cached); else { box.classList.add("none"); box.append(mdi(icon)); }
+  const cap = element("span", undefined, "cap"); cap.append(element("span", caption)); cap.title = caption;
+  frame.append(box, cap); frame.setAttribute("aria-label", caption);
+  frame.onclick = () => selectPage(selection);
+  frame._thing = thing; frame._selection = selection;
+  return frame;
+}
+function selectPage(selection, focus = false) {
+  if (!selection || sameSelection(selection, selectedCard)) { if (focus) focusFrame(); return; }
+  selectedCard = selection; render(); if (focus) focusFrame();
+}
+function focusFrame() { $("film")?.querySelector(".frame[aria-selected=true]")?.focus(); }
+function flashFrame() { const frame = $("film")?.querySelector(".frame[aria-selected=true]"); frame?.classList.add("moved"); setTimeout(() => frame?.classList.remove("moved"), 700); }
+function renderStrip(panel) {
+  const wrap = $("filmstrip"), film = element("div", undefined, "strip"), [, , shape] = thumbBox(panel);
+  wrap.replaceChildren(); wrap.className = `strip-wrap ${shape}${wrap.classList.contains("compact") ? " compact" : ""}`;
+  film.id = "film"; film.setAttribute("role", "listbox"); film.setAttribute("aria-label", `Pages of ${selected}`); film.setAttribute("aria-orientation", "horizontal");
+  film.append(frameFor(panel, "saver", "When idle", TYPE_ICONS.saver, panel));
+  const add = (entry, index) => {
+    const card = entry.card, frame = frameFor(panel, {key: entry.key, index: entry.index}, pageTitle(card), TYPE_ICONS[card.type] || "card-outline", card);
+    frame.draggable = true; dragFrame(frame, panel);
+    film.append(frame);
+  };
+  const list = EditorModel.cardList(panel);
+  list.filter(e => e.key === "cards").forEach(add);
+  const hidden = list.filter(e => e.key === "hiddenCards");
+  if (hidden.length) {
+    const gap = element("span", undefined, "gap"); gap.setAttribute("role", "presentation");
+    const label = element("span", "Opened by a link", "group-label"); label.setAttribute("role", "presentation");
+    film.append(gap, label); hidden.forEach(add);
+  }
+  const addFrame = element("button", undefined, "addframe"); addFrame.type = "button";
+  addFrame.append(mdi("plus"), element("span", "Add page")); addFrame.setAttribute("aria-label", "Add page");
+  addFrame.onclick = async () => {
     const type = await CardGallery.choose(null, panel);
     if (!type) return;
-    selectedCard = EditorModel.addCard(panel, type, CARD_INFO[type]?.label ?? "New card"); changed(); render();
-  }, "add"));
-  const saver = action("Screensaver", () => { selectedCard = "saver"; render(); }, "tab saver-tab");
-  saver.setAttribute("aria-pressed", String(selectedCard === "saver")); strip.append(saver);
-  $("screenbar").append(strip);
-  if (!cards.length && selectedCard === "saver") {
+    selectedCard = EditorModel.addCard(panel, type, CARD_INFO[type]?.label ?? "New page"); changed(); render(); focusFrame();
+  };
+  wrap.append(film, addFrame);
+  film.onkeydown = event => stripKey(event, panel);
+  requestAnimationFrame(() => { film.querySelector(".frame[aria-selected=true]")?.scrollIntoView({block: "nearest", inline: "nearest"}); stripHeight(); });
+}
+// Drag a page to a new place; dropping it among the link-only pages makes it link-only, and back.
+function dragFrame(frame, panel) {
+  frame.ondragstart = event => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", frame.id); frame.classList.add("dragging"); };
+  frame.ondragend = () => { frame.classList.remove("dragging"); document.querySelectorAll(".frame.drop-before,.frame.drop-after").forEach(n => n.classList.remove("drop-before", "drop-after")); };
+  frame.ondragover = event => {
+    if (!$("film").querySelector(".frame.dragging")) return;
+    event.preventDefault();
+    const box = frame.getBoundingClientRect(), after = event.clientX > box.left + box.width / 2;
+    frame.classList.toggle("drop-after", after); frame.classList.toggle("drop-before", !after);
+  };
+  frame.ondragleave = event => { if (!frame.contains(event.relatedTarget)) frame.classList.remove("drop-before", "drop-after"); };
+  frame.ondrop = event => {
+    const dragging = $("film").querySelector(".frame.dragging");
+    if (!dragging || dragging === frame) return;
+    event.preventDefault();
+    const from = dragging._selection, over = frame._selection, after = frame.classList.contains("drop-after");
+    let index = over.index + (after ? 1 : 0);
+    if (from.key === over.key && from.index < index) index -= 1;
+    selectedCard = EditorModel.movePage(panel, from, {key: over.key, index}); changed(); render(); focusFrame(); flashFrame();
+  };
+}
+function stripKey(event, panel) {
+  const selection = selectedCard, page = selection !== "saver";
+  const ctrl = event.ctrlKey || event.metaKey;
+  if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) { if (page) shiftPage(panel, selection, event.key === "ArrowLeft" ? -1 : 1); }
+  else if (event.key === "ArrowLeft" || event.key === "ArrowRight") selectPage(EditorModel.neighbour(panel, selection, event.key === "ArrowLeft" ? -1 : 1), true);
+  else if (event.key === "Home") selectPage("saver", true);
+  else if (event.key === "End") selectPage(EditorModel.neighbour(panel, selection, 1e6), true);
+  else if ((event.key === "Delete" || event.key === "Backspace") && page) { deletePage(panel, selection); focusFrame(); }
+  else if (ctrl && event.key.toLowerCase() === "d" && page) duplicatePage(panel, selection);
+  else if (event.key === "F2" && page) { const head = document.querySelector(".page-card .card-head"); renamePage(head, panel[selection.key][selection.index]); }
+  else if (event.key === "Enter") document.querySelector("#visual input, #visual select, #visual button")?.focus();
+  else return;
+  event.preventDefault();
+}
+// The strip's height, for the preview column's sticky offset.
+function stripHeight() { document.documentElement.style.setProperty("--strip", `${$("filmstrip").offsetHeight || 0}px`); }
+// The strip folds into one row of chips once the page scrolls.
+window.addEventListener("scroll", () => {
+  const compact = scrollY > 90, wrap = $("filmstrip");
+  if (wrap.classList.contains("compact") !== compact) { wrap.classList.toggle("compact", compact); stripHeight(); }
+  wrap.classList.toggle("stuck", scrollY > 0);
+}, {passive: true});
+// Each preview brings every page of the screen: redraw the thumbnails from it.
+window.onPreviewData = async result => {
+  if (yamlMode || !config || result.panel !== selected) return;
+  const panel = config.nspanels[selected], seq = ++thumbSeq, [width, height] = thumbBox(panel);
+  for (const frame of [...($("film")?.querySelectorAll(".frame") || [])]) {
+    let drawing = null;
+    try { drawing = await NSPreview.thumbnail(result, frame._selection, width, height); } catch (error) { drawing = null; }
+    if (seq !== thumbSeq) return;  // a newer preview arrived
+    if (!drawing) continue;
+    thumbs.set(frame._thing, drawing);
+    const box = frame.querySelector(".fthumb"); box.classList.remove("none"); box.replaceChildren(drawing);
+  }
+};
+function renderPanel(view, panel) {
+  if (selectedCard !== "saver" && !(panel[selectedCard?.key] || [])[selectedCard?.index]) selectedCard = firstPage(panel);
+  renderStrip(panel);
+  if (!EditorModel.cardList(panel).length && selectedCard === "saver") {
     const empty = element("div", undefined, "card empty"), icon = mdi("view-carousel-outline");
-    empty.append(icon, element("b", "No pages yet"), element("p", "Press + above to add the first page this screen shows."));
-    view.append(empty);
+    empty.append(icon, element("b", "No pages yet"), element("p", "This screen only has its When idle page. Add the first page it shows."));
+    const add = element("button", undefined, "btn filled"); add.type = "button"; add.append(mdi("plus"), "Add page");
+    add.onclick = () => $("filmstrip").querySelector(".addframe").click();
+    empty.append(add); view.append(empty);
   }
   if (selectedCard === "saver") saverEditor(view, panel);
   else cardEditor(view, panel);
+  lastState.selected = selected; lastState.selectedCard = selectedCard;
 }
 function render() {
   schedulePreview(200);
@@ -563,11 +770,15 @@ async function draftYaml() {
   return (await api("serialize", {config})).yaml;
 }
 function showTab(name) {
-  $("visual-wrap").hidden = name !== "visual"; $("screenbar").hidden = name !== "visual"; $("yaml-view").hidden = name !== "yaml";
+  $("visual-wrap").hidden = $("screenbar").hidden = $("filmstrip").hidden = name !== "visual"; $("yaml-view").hidden = name !== "yaml";
   $("yaml-tab").disabled = name === "yaml";
 }
 async function visualMode() {
-  if (yamlMode) config = (await api("parse", {yaml: $("yaml").value})).config;
+  if (yamlMode) {
+    config = (await api("parse", {yaml: $("yaml").value})).config;
+    if (draftJson() !== lastState.json && lastState.json) { EditorModel.record(history, lastState); }
+    lastState = snapshot();
+  }
   yamlMode = false; showTab("visual"); render();
 }
 async function loadStatus() {
@@ -581,6 +792,7 @@ async function load() {
   $("yaml").value = data.yaml; yamlMode = true;
   try {
     config = (await api("parse", {yaml: data.yaml})).config; saved.json = draftJson();
+    history = EditorModel.createHistory(); lastState = {json: "", selected: undefined, selectedCard: "saver"};
     selected = undefined; await visualMode();
   } catch (error) {
     showTab("yaml"); updateStatus();
@@ -589,10 +801,7 @@ async function load() {
 }
 // Panel status changes slowly: refresh it every minute while the editor is open.
 setInterval(async () => { if (document.hidden || yamlMode || !config) return; await loadStatus(); if (!yamlMode) { renderTabs(Object.keys(config.nspanels || {})); renderScreenbarOnly(); updateStatus(); } }, 60000);
-function renderScreenbarOnly() {
-  const strip = $("screenbar").querySelector(".strip"), panel = config?.nspanels?.[selected];
-  renderScreenbar(panel); if (strip) $("screenbar").append(strip);
-}
+function renderScreenbarOnly() { renderScreenbar(config?.nspanels?.[selected]); }
 function bind(id, fn) { $(id).onclick = async () => { closeMenu(); try { await fn(); } catch (error) { message(error.message, true); } }; }
 bind("visual-tab", visualMode);
 bind("yaml-tab", async () => {
@@ -643,15 +852,22 @@ $("menu-list").addEventListener("keydown", event => {
   else if (event.key === "ArrowDown" || event.key === "ArrowUp") { items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus(); event.preventDefault(); }
 });
 // Keyboard shortcuts (also listed in the ⋮ menu).
-const SHORTCUTS = [["Ctrl S", "Save and apply"], ["← →", "Next or previous screen tab, when a tab has focus"], ["Esc", "Close a dialog, menu or the preview"]];
+const SHORTCUTS = [["Ctrl S", "Save and apply"], ["Ctrl Z", "Undo"], ["Ctrl Shift Z", "Redo"],
+  ["← →", "Previous or next page, in the filmstrip (or screen, in the tabs)"], ["Alt ← →", "Move the page earlier or later"],
+  ["Ctrl D", "Duplicate the page"], ["Del", "Delete the page (Undo brings it back)"], ["F2", "Rename the page"],
+  ["Enter", "From the filmstrip, go to the page's settings"], ["Esc", "Close a dialog, menu or the preview"]];
 bind("shortcuts-open", () => {
   const list = $("shortcut-list"); list.replaceChildren();
   for (const [keys, what] of SHORTCUTS) { const dt = element("dt", what), dd = element("dd"); dd.append(element("kbd", keys)); list.append(dt, dd); }
   $("shortcuts-dialog").showModal();
 });
 $("shortcuts-close").onclick = () => $("shortcuts-dialog").close();
+$("page-yaml-cancel").onclick = () => $("page-yaml-dialog").close();
 document.addEventListener("keydown", event => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); if (dirty) save(); }
+  const ctrl = event.ctrlKey || event.metaKey, key = event.key.toLowerCase();
+  const typing = event.target.closest?.("input, textarea, select, [contenteditable]"), modal = document.querySelector("dialog[open]");
+  if (ctrl && key === "s") { event.preventDefault(); if (dirty) save(); }
+  else if (ctrl && !typing && !modal && (key === "z" || key === "y")) { event.preventDefault(); if (key === "y" || event.shiftKey) redo(); else undo(); }
   else if (event.key === "Escape" && $("preview-pane").classList.contains("sheeted")) $("preview-pane").classList.remove("sheeted");
 });
 // Add a screen.
