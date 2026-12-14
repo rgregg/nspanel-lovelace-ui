@@ -1,3 +1,5 @@
+- Add `cardData`, a read-only data page for panels running the nightstand-screen ESP32 firmware: stat tiles with sparklines, status lists, trends, gauges and a problems list, in five layouts, with a problem badge in the header. Sparklines come from Home Assistant's recorder statistics (24 h by default). Only changed sections are sent again. NSPanels are not affected unless their config uses the new card.
+
 ## 4.8.13-rg.3
 
 - Web editor Preview tab: draw thermostat (`cardThermo`) cards on every panel model, including hidden ones reached by navigation, with one set point or a high/low pair; they used to show only "This card type is not drawn in the preview yet". The card-type gallery gets a real thermostat thumbnail, icons without a known name now draw the right glyph, and links to other cards (`navigate.*`) no longer make every preview wait 2 seconds for a Home Assistant state that never comes.

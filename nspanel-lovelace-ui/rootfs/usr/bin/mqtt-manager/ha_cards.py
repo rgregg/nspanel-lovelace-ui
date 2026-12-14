@@ -6,6 +6,7 @@ import ha_icons
 import ha_colors
 from libs.localization import get_translation
 import panel_cards
+import data_cards
 import logging
 import dateutil.parser as dp
 import babel
@@ -775,6 +776,8 @@ def card_factory(locale, settings, panel):
             card = AlarmCard(locale, settings, panel)
         case 'cardUnlock':
             card = UnlockCard(locale, settings, panel)
+        case 'cardData':
+            card = data_cards.DataCard(locale, settings, panel)
         case _:
             logging.error("card type %s not implemented", settings["type"])
             return "NotImplemented", None

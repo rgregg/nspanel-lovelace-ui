@@ -13,7 +13,30 @@ import buttons
 from firmware import firmware_settings
 
 CARD_TYPES = ["cardEntities", "cardGrid", "cardQR", "cardPower", "cardMedia",
-              "cardThermo", "cardAlarm", "cardUnlock"]
+              "cardThermo", "cardAlarm", "cardUnlock", "cardData"]
+DATA_LAYOUTS = ("full", "top-bottom", "columns", "columns-60", "grid")
+DATA_SECTIONS = ("stats", "status", "trend", "gauge", "alerts")
+
+
+def validate_data_card(name, card):
+    """cardData: a layout and up to four sections (see docs-standalone/docs/card-data.md)."""
+    if card.get("layout", "full") not in DATA_LAYOUTS:
+        raise ConfigError(f"{name}: cardData layout must be one of {', '.join(DATA_LAYOUTS)}.")
+    sections = card.get("sections")
+    if not isinstance(sections, list) or not 1 <= len(sections) <= 4:
+        raise ConfigError(f"{name}: cardData needs a list of 1 to 4 sections.")
+    for section in sections:
+        if not isinstance(section, dict) or section.get("type") not in DATA_SECTIONS:
+            raise ConfigError(f"{name}: each cardData section needs a type: {', '.join(DATA_SECTIONS)}.")
+        if section["type"] == "trend" and not isinstance(section.get("entity"), str):
+            raise ConfigError(f"{name}: a trend section needs an entity.")
+        for field in ("entities", "rules"):
+            items = section.get(field, [])
+            if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+                raise ConfigError(f"{name}: cardData {section['type']} {field} must be a list of objects.")
+        for item in section.get("entities", []):
+            if not isinstance(item.get("entity"), str):
+                raise ConfigError(f"{name}: every cardData item requires an entity string.")
 MAX_BYTES = 1024 * 1024
 
 
@@ -122,6 +145,8 @@ def validate(config):
                     raise ConfigError(f"{name}.{field}: unsupported or missing card type.")
                 if card["type"] in ("cardMedia", "cardThermo", "cardAlarm") and not card.get("entity"):
                     raise ConfigError(f"{name}.{field}: {card['type']} requires an entity.")
+                if card["type"] == "cardData":
+                    validate_data_card(f"{name}.{field}", card)
             cards.extend(items)
         for card in cards + [panel["screensaver"]]:
             if "entity" in card and not isinstance(card["entity"], str):

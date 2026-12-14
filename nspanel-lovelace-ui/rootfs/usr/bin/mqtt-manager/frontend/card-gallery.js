@@ -53,6 +53,14 @@
       at(s, "sk-link", 158, 140, 4, 80); at(s, "sk-link", 158, 260, 4, 80); at(s, "sk-link", 80, 238, 70, 4); at(s, "sk-link", 170, 238, 70, 4);
       icon(s, "solar-power", 128, 80, 64, "#ffc107"); icon(s, "home", 128, 206, 64); icon(s, "transmission-tower", 16, 206, 64); icon(s, "battery-70", 128, 346, 64, "#2f9e6f");
     },
+    cardData(s) {
+      at(s, "sk-title", 0, 20, 320, 40, "Servers");
+      [0, 1].forEach(i => { at(s, "sk-key", 20 + i * 145, 80, 135, 110); at(s, "sk-big sk-mid", 20 + i * 145, 100, 135, 50, i ? "71%" : "23%"); });
+      ["check-circle", "check-circle", "alert-circle", "close-circle"].forEach((name, i) => {
+        icon(s, name, 24, 220 + i * 56, 36, ["#0aac23", "#0aac23", "#fbb315", "#dc3c3d"][i]);
+        at(s, "sk-line", 72, 220 + i * 56, 200, 36, ["router", "frigate", "backup", "ups"][i]);
+      });
+    },
     cardQR(s) {
       at(s, "sk-title", 0, 20, 320, 40, "Guest Wi-Fi");
       const code = at(s, "sk-qr", 50, 80, 220, 220);

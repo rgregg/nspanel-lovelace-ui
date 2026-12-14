@@ -226,6 +226,9 @@ class LovelaceUIPanel:
             self._last_detail_payload = None
         if (switchPages or force) and self.current_card is self.screensaver:
             self.screensaver.invalidate()
+        elif (switchPages or force) and hasattr(self.current_card, "invalidate"):
+            # Cards that only send what changed (cardData) start over on a new page view.
+            self.current_card.invalidate()
         if switchPages:
             libs.panel_cmd.page_type(self.msg_out_queue, self.sendTopic, self.current_card.type)
         if requested or switchPages:

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const dir = require('node:path').resolve(__dirname, '../nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/frontend');
 const M = require(dir + '/editor-model.js');
 const INFO = require(dir + '/card-info.js');
-const TYPES = ['cardEntities', 'cardGrid', 'cardQR', 'cardPower', 'cardMedia', 'cardThermo', 'cardAlarm', 'cardUnlock'];
+const TYPES = ['cardEntities', 'cardGrid', 'cardQR', 'cardPower', 'cardMedia', 'cardThermo', 'cardAlarm', 'cardUnlock', 'cardData'];
 
 const config = () => ({mqtt_server: 'm', nspanels: {
   a: {panelRecvTopic: 'tele/a/RESULT', panelSendTopic: 'cmnd/a/CustomSend', weird: {x: 1}, cards: [{type: 'cardEntities', title: 'T', mystery: 5}]},
