@@ -1,7 +1,7 @@
 # One app for our screens and voice agents
 
 Date: 2026-12-14. Planning only: nothing here is built, deployed or changed on a device, in Home Assistant or on a
-server. Working name **Roomtone** (see [section 7](#7-name)); renaming later is a find-and-replace.
+server. Name: **Homespeak** (Ryan's choice, 2026-12-14; see [section 7](#7-name)).
 
 Read with: [screen platform plan](https://github.com/rgregg/nspanel-lovelace-ui/blob/rgregg/screen-platform-plan/docs/plans/2026-12-14-screen-platform.md)
 (branch `rgregg/screen-platform-plan`), `rgregg/nightstand-voice` (README, `docs/deploy.md`, `docs/protocol.md`),
@@ -44,7 +44,7 @@ page to edit voice agents and pick an agent per device, with no redeploy. Screen
 
 | # | Decision | Recommendation |
 |---|---|---|
-| U1 | Name | **Roomtone** ([section 7](#7-name)) |
+| U1 | Name | **Decided: Homespeak** (Ryan, 2026-12-14; [section 7](#7-name)) |
 | U2 | Protocol to the custom screens at cutover | **Keep protocol 1.0 (tilde strings) first**, so a screen moves with no firmware change; JSON 2.0 later (phase 5) |
 | U3 | Repo visibility | **Private to start, public before the add-on phase**, with house data (entities, prompts' personal details, calendars) kept in config, not code |
 | U4 | Process layout | **One image, one container, three supervised processes** |
@@ -128,7 +128,7 @@ One resolver, used by every process, so the add-on later is a branch in one func
 | Auth | Long-lived token per HA user (secrets store or env) | `SUPERVISOR_TOKEN` (`homeassistant_api: true`) |
 | WebSocket | `ws://.../api/websocket` | `ws://supervisor/core/websocket` |
 
-- Two HA users (U8): `roomtone-screens` (read states, call the services pages use, camera proxy for the doorbell)
+- Two HA users (U8): `homespeak-screens` (read states, call the services pages use, camera proxy for the doorbell)
   and `voice` (exists today). Voice keeps its own token even as an add-on, if wanted, so the HA logbook shows
   "voice" did it.
 - Each engine keeps its own WebSocket at first (isolation, same as today's two). Share one later only if it helps.
@@ -161,7 +161,7 @@ Replace `panels.yaml` (custom screens), `panel_devices.yaml` and the voice env v
   version. Personas and voices are config (U5).
 - `.history` gives restore and diffs, and an optional "push to a private git remote" for an off-box copy.
 - Backups: today `panels.yaml` is in HA backups and the voice volume's backup is unverified. Standalone, both
-  directories are bind mounts under `/opt/stacks/roomtone/` on VM 122, and phase 1 verifies they are in the
+  directories are bind mounts under `/opt/stacks/homespeak/` on VM 122, and phase 1 verifies they are in the
   nightly PBS backup. As an add-on, HA backups cover both.
 
 ### 2.5 Secrets
@@ -179,10 +179,10 @@ Replace `panels.yaml` (custom screens), `panel_devices.yaml` and the voice env v
 
 ### 2.6 MQTT
 
-- Broker stays on VM 122 (`mqtt.lan:1883`). The app gets **its own broker user** (`roomtone`, password asb
-  `home-mqtt-roomtone`), per the house rule that no client reuses another's login.
+- Broker stays on VM 122 (`mqtt.lan:1883`). The app gets **its own broker user** (`homespeak`, password asb
+  `home-mqtt-homespeak`), per the house rule that no client reuses another's login.
 - ACL: `cmnd|tele|stat/<screen>/#` for each custom screen it drives, `homeassistant/#` for discovery,
-  `roomtone/#` for its own status. The add-on's `nspanel` user keeps its ACL; tighten it to NSPanel topics once
+  `homespeak/#` for its own status. The add-on's `nspanel` user keeps its ACL; tighten it to NSPanel topics once
   the custom screens have moved.
 - Topics to the screens **don't change** (`cmnd/<screen>/CustomSend`, `tele/<screen>/RESULT`), so a screen doesn't
   know which backend drives it. Protocol 2.0 (phase 5) adds `screens/<id>/...`.
@@ -214,7 +214,7 @@ Replace `panels.yaml` (custom screens), `panel_devices.yaml` and the voice env v
 Build these in from day one, and the add-on is packaging:
 
 1. Every URL in the UI is relative; the base path comes from `X-Ingress-Path` (empty standalone).
-2. Paths from env: `ROOMTONE_CONFIG=/config`, `ROOMTONE_DATA=/data` (add-on maps `addon_config` and `/data`).
+2. Paths from env: `HOMESPEAK_CONFIG=/config`, `HOMESPEAK_DATA=/data` (add-on maps `addon_config` and `/data`).
 3. One HA resolver and one MQTT resolver ([2.3](#23-home-assistant-connection), [2.6](#26-mqtt)).
 4. Settings from env standalone, from `/data/options.json` as an add-on, through one loader.
 5. Device ports fixed and declared (`ports:` in the add-on's `config.yaml`); no host networking, no mDNS needed.
@@ -231,7 +231,7 @@ Build these in from day one, and the add-on is packaging:
 |---|---|
 | Grow the fork `rgregg/nspanel-lovelace-ui` | No: GPL, NSPanel-named, and the vehicle for upstream PRs. |
 | Grow `rgregg/nightstand-voice` | Close, but the name is voice-only and its docs and history carry house details. |
-| **New repo `rgregg/roomtone`, MIT** (recommended) | Seeded from nightstand-voice (Ryan's code, MIT-compatible) and Ryan's own new files from the fork after the check below. |
+| **New repo `rgregg/homespeak`, MIT** (recommended) | Seeded from nightstand-voice (Ryan's code, MIT-compatible) and Ryan's own new files from the fork after the check below. |
 
 - **Voice code:** Ryan wrote it; it can be MIT. The parts from desk-robot are MIT, so keep `NOTICE`. Bring the
   history over after a scrub (secrets scan; IPs, names and house details out of docs and evals into config or
@@ -320,7 +320,7 @@ old services stopped, not deleted, for two weeks.
 
 ### 4.1 Voice: one swap on the same host
 
-1. **Dry run.** New stack `roomtone` on VM 122 with the voice engine on spare ports 8775/8776, a **copy** of
+1. **Dry run.** New stack `homespeak` on VM 122 with the voice engine on spare ports 8775/8776, a **copy** of
    `/data/tls` (same pin), and only the `voice-mac` token. Point the Mac app at `wss://10.0.1.175:8776`. Run the
    evals and a few spoken turns. Nothing else changes.
 2. **Prepare.** Import `voice.yaml`, `entities.yaml`, agents and `DEVICE_TOKENS` hashes; set secrets from the same
@@ -343,7 +343,7 @@ answers it changes.
 | Pages and settings | Entry in `panels.yaml` | `screens/<screen>.yaml`, made by the importer from that entry |
 | Identity | Panel name, MQTT topic, announcement | `devices.yaml`; topic unchanged |
 | Admin password (screenshots, compare, OTA) | `panel_devices.yaml` | Secrets store (UI, write-only) |
-| MQTT | Add-on's `nspanel` login | App's `roomtone` login, ACL for that screen's topics |
+| MQTT | Add-on's `nspanel` login | App's `homespeak` login, ACL for that screen's topics |
 | OTA | `scripts/ota_upload.py` by hand, admin password | Same script until phase 3; then the app (update entity, staged, rollback) |
 | Voice pairing | `VOICE_SCREEN=voice_dev` | `devices.yaml` pairs `voice-ryan` with `voice_dev` |
 | Doorbell page | Add-on | App (from Ryan's `doorbell.py`) |
@@ -374,7 +374,7 @@ its config (the app can read the add-on's `panels.yaml` read-only, or Ryan ticks
 
 | Phase | What | Size |
 |---|---|---|
-| **0. Decide and set up** | U1 to U10; create the repo; MQTT user `roomtone` and HA user `roomtone-screens` (asb entries); the group-A check of fork files; record MQTT traffic of each custom screen for a day | 1 to 2 days |
+| **0. Decide and set up** | U1 to U10; create the repo; MQTT user `homespeak` and HA user `homespeak-screens` (asb entries); the group-A check of fork files; record MQTT traffic of each custom screen for a day | 1 to 2 days |
 | **1. Voice moves in** (smallest useful step) | Repo seeded from nightstand-voice; core process with login, Devices (read-only), **Voice agents page** (edit persona, pick voice and model, device → agent, saved with history, hot reload: no redeploy); secrets store with env override; image and Komodo stack; dry run, then the swap ([4.1](#41-voice-one-swap-on-the-same-host)); PBS backup verified | 1 to 1.5 weeks |
 | **2. Custom screens move in** | Spec from the firmware, recordings and Ryan's docs; async screen engine (protocol 1.0, the page types the three screens use, announcement and capabilities, doorbell, data pages, screenshots); importer for `panels.yaml` and `panel_devices.yaml`; editor shell with Ryan's modules and the WASM preview; move the three screens ([4.2](#42-custom-screens-move-the-config-not-the-device)) | 3 to 4 weeks |
 | **3. Fleet in Home Assistant** | MQTT discovery for every device (online, firmware, page, brightness, screen on/off, wake, screenshot image, voice state, agent select); OTA with update entities, hash check and staged rollout; health; adoption with per-device logins | 2 to 3 weeks |
@@ -435,25 +435,26 @@ the winner).
 
 | Name | Why | Clashes found |
 |---|---|---|
-| **Roomtone** (recommended) | The sound of a room when nobody speaks: the always-on screens are the room's tone, voice is what speaks over it. Short, easy to say, not tied to a device | PyPI free; ~80 small GitHub repos (largest 6 stars), none HA; nothing in HA core, HACS or add-ons; no product found |
+| Roomtone (was the recommendation) | The sound of a room when nobody speaks: the always-on screens are the room's tone, voice is what speaks over it. Short, easy to say, not tied to a device | PyPI free; ~80 small GitHub repos (largest 6 stars), none HA; nothing in HA core, HACS or add-ons; no product found |
 | Panelvox | Panels + voice, says what it does | Nothing on GitHub or PyPI. But tied to "panels", and "-vox" is crowded in speech products (LumenVox) |
 | Wallspeak | Screens on walls that talk | PyPI free, 3 tiny repos. Fits the lab wall, less the nightstand |
 | Roomkeeper | Keeps each room's screen and voice | PyPI free, 15 tiny repos. A "RoomKeeper" iPad meeting-room booking app exists: same kind of product, some risk |
 | Homeroom | A room per screen; friendly | PyPI free; ~340 repos (school word), a few tiny HA ones; hard to search for |
 | Hallkeeper | The keeper of the house's halls | PyPI free, 1 repo. Sounds like a game character |
-| Homespeak | Says voice first | PyPI free; `randomaccess3/homespeak` (11 stars) exists: check what it is first |
+| **Homespeak** (chosen by Ryan) | Says what it is: the home speaks, on its screens and through its voice agents | PyPI free; nothing in HA core, HACS or add-ons. `randomaccess3/homespeak` (11 stars) is a small Google Home script, inactive since 2018: **low risk** |
 
 Rejected: **Hearth** (`knowald/ha-hearth`, an HA integration and add-on), **Alcove** (Alcove's video carephone, a
 home screen-and-voice product), **Mantel** (several HA projects), **Nightjar** (PyPI taken, a 360-star repo),
 **RoomVox** (a Nextcloud app), **Sconce**, **Lintel**, **Fenestra**, **Bellhop** (PyPI taken). Still avoid
 Tessera lookalikes and "Lovelace".
 
-With Roomtone: repo `rgregg/roomtone`, image `ghcr.io/rgregg/roomtone`, package `roomtone`, add-on slug
-`roomtone`, MQTT user and client prefix `roomtone`, Komodo stack `roomtone`.
+With Homespeak: repo `rgregg/homespeak`, image `ghcr.io/rgregg/homespeak`, package `homespeak`, add-on slug
+`homespeak`, MQTT user and client prefix `homespeak`, Komodo stack `homespeak`. A USPTO search on the name is still
+worth doing before the repo goes public.
 
 ## 8. Open questions for Ryan
 
-1. **Name.** Roomtone, or another from the list? *Recommend Roomtone.*
+1. **Name.** *Decided: Homespeak* (Ryan, 2026-12-14).
 2. **How screens move (U2).**
    (a) The app speaks the screens' current protocol, so a screen moves with no firmware change.
    (b) New JSON protocol first, so each screen gets new firmware when it moves.
