@@ -183,5 +183,50 @@
     context.drawImage(full, 0, 0, canvas.width, canvas.height);
     return {width: screen.width, height: screen.height, lint};
   }
-  window.NSScreenPreview = {load, snapshot, boards: () => load().then(m => m.BOARDS), boardForScreen: (s, b) => load().then(m => m.boardForScreen(s, b))};
+  // Whether the firmware draws the page for `payloads`, asked of its own UI code (nothing here lists page types):
+  //   "drawn"        it builds the page;
+  //   "stale"        it never builds it: the screen keeps the page it showed before (after a restart, its
+  //                  startup page); found by showing the page after two different pages;
+  //   "startup"      it builds its startup page ("Waiting for Home Assistant") instead;
+  //   "unsupported"  it shows its "<page> is not supported on this panel yet" notice instead: the frame equals
+  //                  the one for a made-up card type except on the notice's rows (found from two made-up names),
+  //                  and those rows show text.
+  const supportCache = new Map();
+  async function support(board, payloads) {
+    const list = payloads.map(String), key = `${board}\n${list.join("\n")}`;
+    if (!supportCache.has(key)) {
+      supportCache.set(key, screenFor(board).then(screen => supportOf(screen, list)));
+      supportCache.get(key).catch(() => supportCache.delete(key));
+    }
+    return supportCache.get(key);
+  }
+  function supportOf(screen, list) {
+    const at = list.findLastIndex(p => p.startsWith("pageType~"));
+    if (at < 0) return "drawn";
+    const show = l => { screen.reset().feed(l).advance(200); screen.events(); return screen.pixels(); };
+    const setup = list.slice(0, at), withType = name => list.map((p, i) => i === at ? `pageType~${name}` : p);
+    const width = screen.width * 4;
+    const rows = (a, b, skip) => {  // [first, last] row where a and b differ, outside the rows in `skip`
+      let first = -1, last = -1;
+      for (let y = 0; y < screen.height; y += 1) {
+        if (skip && y >= skip[0] && y <= skip[1]) continue;
+        for (let i = y * width, end = i + width; i < end; i += 1) if (a[i] !== b[i]) { if (first < 0) first = y; last = y; break; }
+      }
+      return first < 0 ? null : [first, last];
+    };
+    const startup = show([...setup, "pageType~pageStartup"]), page = show(list);
+    show([...setup, "pageType~screensaver"]);
+    if (rows(page, show(list))) return "stale";
+    if (!rows(page, startup)) return "startup";
+    const probe = show(withType("cardZq")), band = rows(probe, show(withType("cardZqZqZqZqZqZqZqZqZq")));
+    if (!band) return "drawn";
+    const skip = [Math.max(0, band[0] - 6), band[1] + 6];
+    if (rows(page, probe, skip)) return "drawn";
+    // A page the firmware draws but leaves empty also matches outside the band: the notice has text in it.
+    let ink = 0;
+    const bg = skip[0] * width;
+    for (let i = bg; i < (skip[1] + 1) * width; i += 4) if (page[i] !== page[bg] || page[i + 1] !== page[bg + 1] || page[i + 2] !== page[bg + 2]) ink += 1;
+    return ink > 20 ? "unsupported" : "drawn";
+  }
+  window.NSScreenPreview = {load, snapshot, support,boards: () => load().then(m => m.BOARDS), boardForScreen: (s, b) => load().then(m => m.boardForScreen(s, b))};
 })();

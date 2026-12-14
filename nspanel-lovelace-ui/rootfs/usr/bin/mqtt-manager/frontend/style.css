@@ -311,3 +311,18 @@ nspanel-screen-preview{display:block}
 .caps{margin:10px 0}.caps .mdi{font-size:14px;color:var(--success)}
 .sheet section>.btn{margin-top:8px}
 .section-title h3{font-size:14px;font-weight:500}
+/* Pages the screen can't draw: the strip's warning tile, the preview's notice, the editor's banner. */
+.fthumb .thumb-cant{display:grid;place-items:center;width:100%;height:100%;background:var(--warning-soft);color:var(--warning-text);font-size:22px}
+.frame.cant .fthumb{box-shadow:inset 0 0 0 1px var(--warning)}.frame.cant[aria-selected=true] .fthumb{box-shadow:0 0 0 2px var(--primary),inset 0 0 0 1px var(--warning)}
+.cap .cant-mark{color:var(--warning-text);font-size:13px;margin-left:3px}
+.pv-cant{background:var(--stage);color:#fff;border-radius:10px;padding:28px 24px;text-align:center;display:grid;gap:8px;justify-items:center;margin:0 16px}
+.pv-cant>.mdi{color:var(--warning);font-size:34px}.pv-cant b{font-size:15px}.pv-cant p{margin:0;font-size:12px;color:#bbb;max-width:320px}
+.cant-slot .banner{margin:12px 0 0;max-width:none}.cant-slot .banner .link{min-height:26px;padding:0 6px;margin-left:2px}
+/* When idle: three choices. */
+.idle-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px}
+.idle-mode{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--divider);border-radius:10px;cursor:pointer;position:relative}
+.idle-mode:hover{background:var(--hover)}.idle-mode.on{border-color:var(--primary);background:var(--primary-soft)}
+.idle-mode input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}.idle-mode:has(input:focus-visible){outline:2px solid var(--primary);outline-offset:2px}
+.idle-mode>.mdi{font-size:20px;color:var(--text2)}.idle-mode.on>.mdi{color:var(--primary)}
+.idle-mode b{display:block;font-weight:500;font-size:14px}.idle-mode small{display:block;color:var(--text2);font-size:12px;margin-top:2px;line-height:1.35}
+@media(max-width:700px){.idle-modes{grid-template-columns:1fr}}

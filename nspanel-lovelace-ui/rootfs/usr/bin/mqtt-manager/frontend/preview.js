@@ -243,6 +243,8 @@
     else {
       const card = selection && data.cards.find(c => c.hidden === (selection.key === "hiddenCards") && c.index === selection.index);
       if (!card) { root.append(note("Nothing to preview for this card yet.", "pv-note")); return; }
+      const problem = await support(data, selection).catch(() => null);
+      if (problem) { root.append(cantDrawBox(problem)); return; }
       if (!DRAWABLE.has(card.type)) { root.append(note("This card type is not drawn in the preview yet. It still works on the panel.", "pv-note")); return; }
       stage.append(fit(root, renderCard(layout, card)));
       const page = layout[card.type] || layout.cardEntities, slots = slotCount(page), sent = card.type === "cardThermo" ? 0 : sentCount(card);
@@ -312,7 +314,8 @@
     customView.board = board;
     customView.screenshotSrc = data.access && data.access.screenshot ? `api/screenshot?panel=${encodeURIComponent(data.panel)}` : null;
     customView.payloads = payloads;
-    root.append(customView);
+    const problem = await support(data, selection).catch(() => null);
+    root.append(problem ? cantDrawBox(problem) : customView);
     const device = data.device;
     const from = device ? `The device announced ${[device.device, device.firmware, device.screen, device.board].filter(Boolean).join(" ")}.`
       : "The device has not announced itself since the add-on started.";
@@ -321,11 +324,70 @@
       "Content is exactly what the panel will be sent, using current Home Assistant states.", "pv-note"));
     if (!customView.screenshotSrc) root.append(note("To compare with the live screen, add the panel's address and admin password to panel_devices.yaml (see the add-on's documentation).", "pv-note"));
   }
+  // Whether the screen can show a page (a card selection, or "saver"), from what the device can do: null when it
+  // can, else {state, type, device}. state "nocap": the device has no such page (cardData needs the cardData
+  // capability, which only custom firmware announces); "startup" or "unsupported": the firmware's own UI code
+  // does not draw it (see NSScreenPreview.support).
+  async function support(result, selection) {
+    if (!result) return null;
+    const card = selection === "saver" ? null : result.cards.find(c => c.hidden === (selection.key === "hiddenCards") && c.index === selection.index);
+    const type = selection === "saver" ? result.screensaver?.type : card?.type;
+    if (!type) return null;
+    const device = result.device || null;
+    if (type === "cardData" && (result.model !== "custom" || (device && !(device.caps || []).includes("cardData")))) return {state: "nocap", type, device, model: result.model};
+    if (result.model !== "custom" || !window.NSScreenPreview) return null;
+    const lib = await window.NSScreenPreview.load();
+    const saved = data; data = result;
+    let board, payloads;
+    try { [board] = chooseBoard(lib.BOARDS, lib.boardForScreen); payloads = customPayloads(selection); } finally { data = saved; }
+    if (!payloads) return null;
+    const state = await window.NSScreenPreview.support(board, payloads);
+    return state === "drawn" ? null : {state, type, device};
+  }
+  // Which screensaver styles the screen draws (custom firmware only): {style: true|false}, or null when not known.
+  async function saverStyles(result, styles) {
+    if (!result || result.model !== "custom" || !window.NSScreenPreview) return null;
+    const lib = await window.NSScreenPreview.load();
+    const saved = data; data = result;
+    let board;
+    try { [board] = chooseBoard(lib.BOARDS, lib.boardForScreen); } finally { data = saved; }
+    const out = {};
+    for (const style of styles) out[style] = await window.NSScreenPreview.support(board, [...(result.setup || []), `pageType~${style}`]) === "drawn";
+    return out;
+  }
+  // What the screen shows instead, in words, for notices: [headline, what happens instead].
+  function cantDrawText(problem) {
+    const who = problem.device ? [problem.device.device, problem.device.firmware].filter(Boolean).join(" ") : "This screen";
+    const what = problem.type.startsWith("screensaver") ? `the \u201c${problem.type}\u201d screensaver` : `${typeLabel(problem.type)} pages`;
+    if (problem.state === "nocap") {
+      return [`${who} can't show ${what}.`, problem.model === "custom"
+        ? "The device does not say it can (no cardData in its capabilities), so the add-on does not send them."
+        : "Only screens running their own firmware (model custom) have data pages; the add-on skips this page here."];
+    }
+    if (problem.state === "stale") return [`${who} can't draw ${what}.`, "The screen would keep showing the page it showed before (after a restart, \u201cWaiting for Home Assistant\u201d)."];
+    if (problem.state === "startup") return [`${who} can't draw ${what}.`, "The screen would show \u201cWaiting for Home Assistant\u201d instead."];
+    return [`${who} can't draw ${what}.`, "It shows a \u201cnot supported\u201d notice instead."];
+  }
+  function typeLabel(type) { return window.CARD_INFO?.[type]?.label || type; }
+  function cantDrawBox(problem) {
+    const box = element("div", undefined, "pv-cant"), [head, body] = cantDrawText(problem);
+    const icon = element("span", undefined, "mdi mdi-alert-outline"); icon.setAttribute("aria-hidden", "true");
+    box.setAttribute("role", "status");
+    box.append(icon, element("b", head), element("p", `${body} The preview does not show another page in its place.`));
+    return box;
+  }
   // A small drawing of one page (a card selection, or "saver") from a preview result, for the filmstrip:
   // the same drawing as the pane, scaled to fit maxWidth x maxHeight. Null when it cannot be drawn here.
   async function thumbnail(result, selection, maxWidth, maxHeight) {
     const card = selection === "saver" ? null : result.cards.find(c => c.hidden === (selection.key === "hiddenCards") && c.index === selection.index);
     if (selection !== "saver" && !card) return null;
+    const problem = await support(result, selection).catch(() => null);
+    if (problem) {
+      const tile = element("span", undefined, "thumb-cant"), icon = element("span", undefined, "mdi mdi-alert-outline");
+      icon.setAttribute("aria-hidden", "true"); tile.append(icon);
+      tile.title = cantDrawText(problem)[0];
+      return tile;
+    }
     if (result.model === "custom") {
       const lib = await window.NSScreenPreview.load();
       const saved = data; data = result;
@@ -393,6 +455,9 @@
       await paint(selection);
     },
     thumbnail,
+    support,
+    saverStyles,
+    cantDrawText,
     // How many entities a page type has room for on a panel model; null when not known (custom firmware, other types).
     async slots(model, type) {
       if (model === "custom" || !DRAWABLE.has(type) || type === "cardThermo") return null;

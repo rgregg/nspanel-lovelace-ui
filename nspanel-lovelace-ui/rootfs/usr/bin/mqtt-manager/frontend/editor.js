@@ -477,6 +477,7 @@ function cardEditor(view, panel) {
   const {key, index} = selectedCard, card = panel[key][index];
   const box = element("article", undefined, "card page-card");
   pageHeader(box, panel, selectedCard);
+  box.append(cantSlot());
   const fields = element("div", undefined, "fields");
   const info = CARD_INFO[card.type];
   // A card type we do not know keeps the generic fields; known types show only what they use.
@@ -486,30 +487,85 @@ function cardEditor(view, panel) {
   advanced(box, card, "Advanced (all card options as JSON)");
   view.append(box);
 }
+function cantSlot() { const slot = element("div", undefined, "cant-slot"); slot.id = "cant-draw"; return slot; }
+// When idle: what the screen does after nobody has touched it for a while. In panels.yaml: sleepTimeout 0 is
+// Always on; screensaver.disable is Home page, dimmed; otherwise the screensaver.
+const IDLE_MODES = [
+  ["screensaver", "Screensaver", "weather-night", "Clock, weather and status. A tap opens the home page."],
+  ["home", "Home page, dimmed", "home-outline", "Goes back to the home page and dims."],
+  ["always", "Always on", "monitor", "Stays on the current page. For wall displays."],
+];
+const IDLE_AFTER = [5, 10, 15, 20, 30, 45, 60, 120, 300, 600, 1800, 3600];
+const lastTimeout = new WeakMap();  // panel -> its idle time before Always on, to restore
+function idleMode(panel) { return panel.sleepTimeout === 0 ? "always" : panel.screensaver?.disable === true ? "home" : "screensaver"; }
+function setIdleMode(panel, saver, mode) {
+  const from = idleMode(panel);
+  if (mode === from) return;
+  if (mode === "always") { if (panel.sleepTimeout !== undefined) lastTimeout.set(panel, panel.sleepTimeout); panel.sleepTimeout = 0; }
+  else {
+    if (from === "always") { const back = lastTimeout.get(panel); if (back) panel.sleepTimeout = back; else delete panel.sleepTimeout; }
+    if (mode === "home") saver.disable = true; else delete saver.disable;
+  }
+  changed(); render();
+}
+// Styles the screen can't draw stay listed, marked and disabled (the current one stays choosable).
+async function markSaverStyles() {
+  const select = $("saver-style");
+  if (!select || lastPreview?.panel !== selected) return;
+  let drawn = null;
+  try { drawn = await NSPreview.saverStyles(lastPreview, [...select.options].map(o => o.value)); } catch (error) { drawn = null; }
+  if (!drawn || $("saver-style") !== select) return;
+  for (const option of select.options) {
+    const cant = drawn[option.value] === false;
+    option.textContent = cant ? `${option.value} (not on this screen)` : option.value;
+    option.disabled = cant && option.value !== select.value;
+  }
+}
+function seconds(n) { return n < 60 ? `${n} seconds` : n % 3600 === 0 ? `${n / 3600} hour${n === 3600 ? "" : "s"}` : n % 60 === 0 ? `${n / 60} minute${n === 60 ? "" : "s"}` : `${n} seconds`; }
 function saverEditor(view, panel) {
-  const screen = element("article", undefined, "card"), saver = panel.screensaver ?? {};
+  const screen = element("article", undefined, "card page-card"), saver = panel.screensaver ?? {};
   if (!panel.screensaver) attachOnEdit.push([panel, "screensaver", saver]);
-  const head = element("div", undefined, "card-head"); head.append(element("h2", "When idle")); screen.append(head);
-  screen.classList.add("page-card");
+  const head = element("div", undefined, "card-head"); head.append(element("h2", "When nobody is using it")); screen.append(head);
+  const mode = idleMode(panel);
+  const choices = element("div", undefined, "idle-modes"); choices.setAttribute("role", "radiogroup"); choices.setAttribute("aria-label", "When idle");
+  for (const [value, title, icon, hint] of IDLE_MODES) {
+    const choice = element("label", undefined, `idle-mode${value === mode ? " on" : ""}`), radio = element("input");
+    radio.type = "radio"; radio.name = "idle-mode"; radio.value = value; radio.checked = value === mode;
+    radio.onchange = () => setIdleMode(panel, saver, value);
+    const text = element("span"); text.append(element("b", title), element("small", hint));
+    choice.append(radio, mdi(icon), text); choices.append(choice);
+  }
+  screen.append(choices, cantSlot());
   const fields = element("div", undefined, "fields");
-  field(fields, saver, "type", "Screensaver style", ["screensaver", "screensaver2", "screensaver3"]);
+  if (mode !== "always") {
+    const after = element("label", "After"), select = element("select"), current = panel.sleepTimeout ?? 20;
+    select.setAttribute("aria-label", "After");
+    for (const n of [...new Set([...IDLE_AFTER, current])].sort((a, b) => a - b)) {
+      const option = element("option", seconds(n) + (n === 20 && panel.sleepTimeout === undefined ? " (default)" : "")); option.value = n; option.selected = n === current; select.append(option);
+    }
+    select.onchange = () => { const n = Number(select.value); if (n === 20 && panel.sleepTimeout === undefined) return; panel.sleepTimeout = n; changed(); };
+    after.append(select); fields.append(after);
+  }
+  const home = element("label", "Home page");
+  home.append(cardLinkSelect(panel, null, panel.defaultCard, "Home page", value => { setOrDelete(panel, "defaultCard", value); render(); }));
+  fields.append(home);
+  if (mode !== "home") {
+    const style = element("label", "Screensaver style"), select = element("select"), current = saver.type || "screensaver";
+    select.id = "saver-style"; select.setAttribute("aria-label", "Screensaver style");
+    for (const value of ["screensaver", "screensaver2", "screensaver3"]) {
+      const option = element("option", value); option.value = value; option.selected = value === current; select.append(option);
+    }
+    select.onchange = () => { saver.type = select.value; changed(); render(); };
+    style.append(select); fields.append(style);
+    markSaverStyles();
+  }
   screen.append(fields);
-  // What the panel does when it has been idle: show the screensaver, or go back to a chosen card.
-  const idle = element("fieldset", undefined, "idle"); idle.append(element("legend", "When the panel is idle"));
-  const off = element("label", "No screensaver: return to the default card instead", "check"), offBox = element("input");
-  offBox.type = "checkbox"; offBox.checked = saver.disable === true;
-  offBox.onchange = () => { setOrDelete(saver, "disable", offBox.checked ? true : ""); render(); };
-  off.prepend(offBox); idle.append(off);
-  const seconds = element("label", "Idle time before this happens (seconds, 0 = never)"), secondsInput = element("input");
-  secondsInput.type = "number"; secondsInput.min = "0"; secondsInput.step = "1"; secondsInput.value = panel.sleepTimeout ?? "";
-  secondsInput.placeholder = "20";
-  secondsInput.onchange = () => { const n = Math.floor(Number(secondsInput.value)); setOrDelete(panel, "sleepTimeout", secondsInput.value === "" || !(n >= 0) ? "" : n); };
-  seconds.append(secondsInput); idle.append(seconds);
-  const home = element("label", "Default card");
-  home.append(cardLinkSelect(panel, null, panel.defaultCard, "Default card", value => { setOrDelete(panel, "defaultCard", value); render(); }));
-  idle.append(home);
-  idle.append(element("p", offBox.checked ? "After the idle time the panel dims and returns to the default card. Touching it wakes it." : "After the idle time the panel dims and shows the screensaver. The default card is where tapping the screensaver leads.", "hint"));
-  screen.append(idle); entities(screen, saver, "Weather and status entities", {slots: false});
+  screen.append(element("p", {
+    screensaver: "After the idle time the screen dims and shows the screensaver. Tapping it opens the home page.",
+    home: "After the idle time the screen dims and goes back to the home page. Touching it wakes it.",
+    always: "The screen never goes idle: it stays on the page it shows. (In panels.yaml: sleepTimeout 0.)",
+  }[mode], "hint"));
+  entities(screen, saver, mode === "home" ? "Weather and status (not shown while the screensaver is off)" : "Weather and status on the screensaver", {slots: false});
   advanced(screen, saver, "Advanced (all screensaver options as JSON)"); view.append(screen);
 }
 const BUTTON_MODES = [["relay", "Toggles its own relay"], ["actions", "Runs Home Assistant actions"], ["off", "Does nothing"]];
@@ -719,10 +775,18 @@ function frameFor(panel, selection, caption, icon, thing) {
   const box = element("span", undefined, "fthumb"), cached = thumbs.get(thing);
   if (cached) box.append(cached); else { box.classList.add("none"); box.append(mdi(icon)); }
   const cap = element("span", undefined, "cap"); cap.append(element("span", caption)); cap.title = caption;
-  frame.append(box, cap); frame.setAttribute("aria-label", caption);
+  frame.append(box, cap); frame.setAttribute("aria-label", caption); markCant(frame, cached);
   frame.onclick = () => selectPage(selection);
   frame._thing = thing; frame._selection = selection;
   return frame;
+}
+// A page the screen can't draw gets a warning sign by its name (its thumbnail is the warning tile).
+function markCant(frame, drawing) {
+  const cant = !!drawing?.classList.contains("thumb-cant"), cap = frame.querySelector(".cap");
+  frame.classList.toggle("cant", cant);
+  cap.querySelector(".cant-mark")?.remove();
+  if (cant) { const mark = mdi("alert"); mark.classList.add("cant-mark"); cap.append(mark); frame.setAttribute("aria-description", drawing.title || "This screen can't draw this page"); }
+  else frame.removeAttribute("aria-description");
 }
 function selectPage(selection, focus = false) {
   if (!selection || sameSelection(selection, selectedCard)) { if (focus) focusFrame(); return; }
@@ -806,6 +870,7 @@ window.addEventListener("scroll", () => {
 let lastPreview = null;
 window.onPreviewData = async result => {
   lastPreview = result;
+  updateCantDraw(); markSaverStyles();
   if (yamlMode || !config || result.panel !== selected) return;
   const panel = config.nspanels[selected], seq = ++thumbSeq, [width, height] = thumbBox(panel);
   for (const frame of [...($("film")?.querySelectorAll(".frame") || [])]) {
@@ -815,8 +880,34 @@ window.onPreviewData = async result => {
     if (!drawing) continue;
     thumbs.set(frame._thing, drawing);
     const box = frame.querySelector(".fthumb"); box.classList.remove("none"); box.replaceChildren(drawing);
+    markCant(frame, drawing);
   }
 };
+// The editor's notice for a page the screen can't draw, with a fix. Filled in from the latest preview.
+let cantSeq = 0;
+async function updateCantDraw() {
+  const slot = $("cant-draw"), seq = ++cantSeq;
+  if (!slot || !lastPreview || lastPreview.panel !== selected) return;
+  const panel = config.nspanels[selected], selection = selectedCard;
+  let problem = null;
+  try { problem = await NSPreview.support(lastPreview, selection); } catch (error) { problem = null; }
+  if (seq !== cantSeq || $("cant-draw") !== slot) return;
+  // The preview is of the saved-or-drafted config at the time; a type changed since is not this page any more.
+  const now = selection === "saver" ? panel.screensaver?.type || "screensaver" : panel[selection.key]?.[selection.index]?.type;
+  slot.replaceChildren();
+  if (!problem || problem.type !== now) return;
+  const [head, body] = NSPreview.cantDrawText(problem);
+  const banner = element("div", undefined, "banner warn"), text = element("div");
+  banner.setAttribute("role", "status");
+  text.append(element("b", head), " ", body, " ");
+  if (selection === "saver") {
+    text.append(action("Use \u201cscreensaver\u201d", () => { (panel.screensaver ||= {}).type = "screensaver"; changed(); render(); }, "link"));
+  } else {
+    if (problem.state === "nocap") text.append("Move it to a screen that can show it, or ");
+    text.append(action(problem.state === "nocap" ? "change the page type" : "Change page type", () => changeType(panel, panel[selection.key][selection.index]), "link"));
+  }
+  banner.append(mdi("alert-outline"), text); slot.append(banner);
+}
 function renderPanel(view, panel) {
   if (selectedCard !== "saver" && !(panel[selectedCard?.key] || [])[selectedCard?.index]) selectedCard = firstPage(panel);
   renderStrip(panel);
@@ -852,6 +943,7 @@ function render() {
   }
   if (!panel || typeof panel !== "object" || Array.isArray(panel)) { view.append(element("p", "Invalid screen. Fix it in the YAML editor.")); updateStatus(); return; }
   renderPanel(view, panel);
+  updateCantDraw();
   if ($("settings-sheet").open) renderSettings();
   updateStatus();
 }

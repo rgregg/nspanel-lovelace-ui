@@ -245,18 +245,27 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('.erow .eline').first().click();
     await page.getByRole('button',{name:'Remove entity',exact:true}).click();
     assert.deepEqual(await page.evaluate(() => config.nspanels.lounge.cards[0].entities), []);
-    // Idle behaviour: no screensaver, a default card and the idle time are plain fields on the Screensaver tab.
+    // When idle: three choices (Screensaver, Home page dimmed, Always on) over screensaver.disable and sleepTimeout.
     // A selection change schedules its own preview request: let it land before the next refresh.
     await Promise.all([page.waitForResponse('**/api/preview'), page.locator('#film').getByRole('option',{name:'When idle',exact:true}).click()]);
-    await page.getByLabel('No screensaver', {exact:false}).check();
-    await page.getByLabel('Default card', {exact:true}).selectOption({label: 'QR code (hidden card)'});
-    await page.getByLabel('Idle time', {exact:false}).fill('45'); await page.getByLabel('Idle time', {exact:false}).press('Tab');
-    assert.deepEqual(await page.evaluate(() => { const l = config.nspanels.lounge; return [l.screensaver.disable, l.defaultCard, l.sleepTimeout]; }), [true, 'navigate.qr-code', 45]);
-    await page.getByText('returns to the default card', {exact:false}).waitFor();
-    await page.getByLabel('Idle time', {exact:false}).fill(''); await page.getByLabel('Idle time', {exact:false}).press('Tab');
-    assert.equal(await page.evaluate(() => 'sleepTimeout' in config.nspanels.lounge), false);
-    await page.getByLabel('No screensaver', {exact:false}).uncheck();
-    assert.equal(await page.evaluate(() => 'disable' in config.nspanels.lounge.screensaver), false);
+    const idle = () => page.evaluate(() => { const l = config.nspanels.lounge; return [l.screensaver?.disable, l.sleepTimeout, l.defaultCard]; });
+    assert.equal(await page.getByRole('radio', {name: /^Screensaver/}).isChecked(), true);
+    await page.getByRole('radio', {name: /^Home page, dimmed/}).check();
+    await page.getByLabel('Home page', {exact:true}).selectOption({label: 'QR code (hidden card)'});
+    await page.getByLabel('After', {exact:true}).selectOption({label: '45 seconds'});
+    assert.deepEqual(await idle(), [true, 45, 'navigate.qr-code']);
+    await page.locator('#visual .hint', {hasText: 'goes back to the home page'}).waitFor();
+    assert.equal(await page.getByLabel('Screensaver style').count(), 0, 'no screensaver style while the screensaver is off');
+    await page.getByRole('radio', {name: /^Always on/}).check();
+    assert.deepEqual(await idle(), [true, 0, 'navigate.qr-code']);
+    assert.equal(await page.getByLabel('After', {exact:true}).count(), 0, 'Always on has no idle time');
+    await page.getByRole('radio', {name: /^Screensaver/}).check();
+    assert.deepEqual(await idle(), [undefined, 45, 'navigate.qr-code'], 'leaving Always on restores the idle time');
+    await page.getByLabel('Home page', {exact:true}).selectOption({index: 0});
+    await page.keyboard.press('Control+z');
+    assert.equal(await page.evaluate(() => config.nspanels.lounge.defaultCard), 'navigate.qr-code', 'undo');
+    await page.keyboard.press('Control+Shift+z');
+    await page.evaluate(() => { delete config.nspanels.lounge.sleepTimeout; delete config.nspanels.lounge.defaultCard; render(); });
     // Physical buttons: left defaults to its relay; the right one can run Home Assistant services per gesture.
     await settings();
     // Screen settings: the whole screen as YAML, applied as one edit.
@@ -569,6 +578,36 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     custom = await showCustom(null, {board: null, screenshot: false}, 800);
     assert(custom.notes.some(n => n.includes('has not announced itself')), custom.notes.join(' | '));
     await page.locator('#preview-pane').screenshot({path: `${dir}/preview-custom-crowpanel.png`});
+    // Pages the screen can't draw, asked of the firmware's own UI code and the device's capabilities (no list of
+    // page types in the editor): the preview, the strip and the editor say so instead of showing another page.
+    const support = (result, selection) => page.evaluate(([r, s]) => NSPreview.support(r, s).then(p => p && p.state), [result, selection]);
+    const shownPanel = await page.evaluate(() => selected);
+    const customResult = (cards, screensaver, caps = ['cardData', 'touch']) => ({model: 'custom', panel: shownPanel, device: {device: 'nightstand-screen', firmware: 'v1', screen: '800x480', board: 'sunton-4.3', caps},
+      access: {}, setup: ['dimmode~10~100~6371~~0', 'time~9:41~', 'date~Monday'], cards, screensaver});
+    const card = (type, commands) => ({iid: 'i', type, title: type, hidden: false, index: 0, commands});
+    const first = {key: 'cards', index: 0};
+    assert.equal(await support(customResult([card('cardGrid', [customCard])], {}), first), null, 'a grid is drawn');
+    assert.equal(await support(customResult([card('cardMedia', [customCard])], {}), first), 'unsupported', 'media: the firmware says not supported');
+    assert.equal(await support(customResult([], {type: 'screensaver', commands: ['weatherUpdate~~~~~~']}), 'saver'), null);
+    assert.equal(await support(customResult([], {type: 'screensaver2', commands: ['weatherUpdate~~~~~~']}), 'saver'), 'stale', 'screensaver2 keeps the old page');
+    assert.equal(await support(customResult([card('cardData', [])], {}, ['touch']), first), 'nocap', 'no cardData capability announced');
+    assert.equal(await support({...customResult([card('cardData', [])], {}), model: 'eu', device: null}, first), 'nocap', 'NSPanels have no data page');
+    await page.evaluate(() => { (config.nspanels[selected].screensaver ||= {}).type = 'screensaver2'; changed(); render(); });
+    previewReply = {status: 200, body: {...previewReply.body, ...customResult([{...card('cardGrid', [customCard]), title: 'Custom grid'}], {type: 'screensaver2', commands: ['weatherUpdate~~~~~~']})}};
+    await Promise.all([page.waitForResponse('**/api/preview'), page.locator('#film').getByRole('option',{name:'When idle',exact:true}).click()]);
+    await page.locator('#preview-pane .pv-cant', {hasText: 'screensaver2'}).waitFor();
+    assert.equal(await page.locator('#preview-pane nspanel-screen-preview').count(), 0, 'no stale page in the preview');
+    await page.locator('#cant-draw', {hasText: /can't draw the .screensaver2. screensaver/}).waitFor();
+    await page.locator('#film .frame.cant', {hasText: 'When idle'}).waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('#saver-style option')].some(o => o.textContent === 'screensaver2 (not on this screen)'));
+    assert.equal(await page.locator('#saver-style option[value=screensaver]').evaluate(o => o.disabled), false, 'screensaver can be drawn');
+    await page.locator('#preview-pane').screenshot({path: `${dir}/preview-cant-draw.png`});
+    await page.getByRole('button', {name: 'Use \u201cscreensaver\u201d'}).click();
+    assert.equal(await page.evaluate(() => config.nspanels[selected].screensaver.type), 'screensaver');
+    await page.locator('#cant-draw .banner').waitFor({state: 'detached'});
+    await page.keyboard.press('Control+z');
+    assert.equal(await page.evaluate(() => config.nspanels[selected].screensaver.type), 'screensaver2', 'the fix is one undoable edit');
+    await page.evaluate(() => { delete config.nspanels[selected].screensaver.type; render(); });
     // model custom (own firmware): no TFT updates or Tasmota buttons, and the gallery offers Data cards.
     await settings();
     const modelSelect = page.locator('#settings-sheet').getByLabel('Panel model'), firstModel = await modelSelect.inputValue();
@@ -604,6 +643,6 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('#preview-pane').waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log('Screenshots: ' + dir);
-    console.log('Browser smoke passed: entity rows (state, missing entity, open in place, inline search, places), screen YAML, load (first page), screen tabs, filmstrip (thumbnails, keys, page menu, drag, compact, undo/redo), save states, unchanged save keeps the file, save errors, Ctrl+S, edit, save, backup, AppDaemon import, merge, visual editor, screen settings sheet, per-model preview (eu, us-l, us-p, custom) incl. thermostat, model custom settings, mobile layout; no page errors.');
+    console.log('Browser smoke passed: entity rows (state, missing entity, open in place, inline search, places), screen YAML, load (first page), screen tabs, filmstrip (thumbnails, keys, page menu, drag, compact, undo/redo), save states, unchanged save keeps the file, save errors, Ctrl+S, edit, save, backup, AppDaemon import, merge, visual editor, screen settings sheet, per-model preview (eu, us-l, us-p, custom) incl. thermostat, notices for pages a screen cannot draw (stale, not supported, no capability) and the fix, When idle choices, model custom settings, mobile layout; no page errors.');
   } finally {if(browser) await browser.close(); server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

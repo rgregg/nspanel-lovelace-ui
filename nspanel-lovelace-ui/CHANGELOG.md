@@ -1,3 +1,8 @@
+## 4.8.13-rg.10
+
+- Web editor, step 4 of 5: pages a screen can't draw are marked instead of previewed. The preview shows a notice rather than another page, the filmstrip tile gets a warning sign, and the editor says what the screen shows instead and offers a fix (**Use "screensaver"**, or **Change page type**). Nothing in the editor lists page types: for `model: custom` panels it asks the firmware's own UI code (a page it never builds leaves the previous page on screen, or it shows its "not supported" notice), and data pages need the `cardData` capability the device announces. Today this catches `screensaver2`/`screensaver3` and Media pages on nightstand-screen.
+- **When idle** is now three choices: **Screensaver**, **Home page, dimmed** and **Always on**, then after how long, the home page and the screensaver style (styles the screen can't draw are listed but disabled). They map onto the same `panels.yaml` options as before: `screensaver.disable` and `sleepTimeout` (0 is Always on). Leaving Always on restores the earlier idle time.
+
 ## 4.8.13-rg.9
 
 - Web editor, step 3 of 5: a page's entities are Home Assistant style rows: an icon badge, the name, the entity id and its current state. An entity Home Assistant doesn't know shows an error on its row. Click a row to edit it in place (entity, display name, icon, colour, every option as JSON, move up or down, remove with Undo). Rows that open another page say which page.
