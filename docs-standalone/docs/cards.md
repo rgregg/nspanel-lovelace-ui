@@ -11,6 +11,7 @@
 - `cardAlarm`
 - `cardUnlock`
 - `cardData` (panels with `model: custom` only, see below)
+- `cardDoorbell` (panels with `model: custom` whose firmware announces `doorbell`, see below)
 
 ## Common card keys
 
@@ -231,6 +232,43 @@ Sparklines and trends come from Home Assistant's recorder: `recorder/statistics_
 for sensors with a `state_class`), or `history/history_during_period` for anything else. They are fetched when
 first shown and refreshed every 5 minutes. The add-on sends only what changed: a section when its text changes, a
 sparkline when its points change, and at most once a second.
+
+## `cardDoorbell` (custom-firmware panels, 4.8.13-rg.12+)
+
+Shows who is at the door: when the doorbell rings, the panel switches to this page and shows the camera full screen
+with a small caption, then goes back to the page it was on after `timeout` seconds or a tap anywhere. The page is
+never part of the page carousel (no arrows or swipes lead to it, and it is never the default page), whether it is
+listed under `cards` or `hiddenCards`. A ring wakes a dark screen like a tap does.
+
+```yaml
+- type: cardDoorbell
+  title: Front door                          # the caption; default: the camera's name
+  doorbell: binary_sensor.front_door_visitor  # or an event.* doorbell entity
+  camera: camera.front_door
+  timeout: 30                                # seconds, default 30; 0 = only a tap closes it
+```
+
+key | required | type | description
+-- | -- | -- | --
+`doorbell` | yes | string | What rings the page. An `event.*` entity rings when its state (the time of the last press) changes to a new, recent time; a restored or replayed press does not. A `binary_sensor.*` rings when it turns from `off` to `on`.
+`camera` | yes | string | The `camera.*` entity to show.
+`timeout` | no | number | Seconds until the page closes itself (0 to 600, default 30; 0: only a tap).
+
+Only panels with `model: custom` whose device announces the `doorbell` capability get the page (nightstand-screen
+firmware from 2026-12-14); a Nextion NSPanel has no such page, and other screens log a warning when it rings.
+
+How the camera gets to the screen: the add-on fetches the camera from Home Assistant (the screen never holds a
+Home Assistant token). It reads the camera's MJPEG stream (`/api/camera_proxy_stream`) and falls back to fetching
+snapshots (`/api/camera_proxy`) when the stream gives no frame within 3 s or runs slower than 2 frames a second
+(Home Assistant's still-image stream). Each frame is scaled to fit the screen's announced size and sent as a
+baseline JPEG of at most 58 KiB on `cmnd/<panel>/Image` (the send topic with `CustomSend` replaced by `Image`),
+as `<seq>\n<JPEG bytes>`. The screen acks each frame it drew (`event,frameAck,<seq>`) and the next frame goes out
+only then, at most 10 a second, so frames never queue up. The add-on stops fetching the moment the page closes,
+and closes the page itself 5 s after its timeout if the screen did not. The log says how many frames were sent and
+drawn, and the frame rate, each time the page closes. Needs MQTT (not `use_ha_api`).
+
+To try it without ringing the doorbell, save the configuration and use **Ring now (test)** on the page in the
+editor: the running panel shows the page as if the doorbell rang.
 
 ## Hidden-card navigation (4.8.5+)
 

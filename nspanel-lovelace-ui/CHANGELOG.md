@@ -1,3 +1,8 @@
+## 4.8.13-rg.12
+
+- Doorbell page (`cardDoorbell`, custom-firmware panels): when a doorbell rings (an `event.*` or `binary_sensor.*` entity), the panel shows the doorbell camera full screen with a small caption, then goes back to where it was after 30 s (`timeout`) or a tap. It is never part of the page carousel. The add-on fetches the camera from Home Assistant (MJPEG stream, or snapshots when the stream is missing or slow), scales each frame to the screen and sends it as a small JPEG over MQTT, one frame at a time as the screen acks them, and stops the moment the page closes. Only screens that announce the `doorbell` capability (nightstand-screen firmware from 2026-12-14) get it. In the editor: the page type with its doorbell, camera and timeout, and **Ring now (test)** to try it on the running screen. Adds Pillow to the add-on image.
+- The editor's preview of custom-firmware panels now comes from nightstand-screen with the doorbell page.
+
 ## 4.8.13-rg.11
 
 - Web editor, step 5 of 5: `cardData` pages are edited visually. The layout is a row of pictures with numbered places, and the sections are cards numbered to match, so you can see where each one lands. Section items are rows with their live value, coloured by level; open a row to set its entity, name, icon, value, unit, line under it, decimals, sparkline and thresholds (warning, serious, critical, bad when low). Problems sections list their rules ("light.x is on", severity, active now) with entity, state or template, severity, text and footer lines. Sections can be added (up to four), moved, retyped and removed with Undo. Every option keeps its `panels.yaml` name, and each section and item still has its Advanced JSON box.

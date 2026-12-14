@@ -16,7 +16,7 @@ NSPANEL_MODELS = ("eu", "us-p", "us-l")
 CUSTOM = "custom"
 MODELS = NSPANEL_MODELS + (CUSTOM,)
 # Card types a Nextion NSPanel has no page for.
-CUSTOM_ONLY_CARDS = ("cardData",)
+CUSTOM_ONLY_CARDS = ("cardData", "cardDoorbell")
 
 
 def model_of(settings):

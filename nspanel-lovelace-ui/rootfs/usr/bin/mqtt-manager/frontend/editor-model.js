@@ -30,7 +30,7 @@
   // Panel models: the three NSPanels, and custom (a panel running its own firmware, which announces itself).
   const PANEL_MODELS = [["eu", "eu"], ["us-p", "us-p"], ["us-l", "us-l"], ["custom", "custom (own firmware)"]];
   // Card types a Nextion NSPanel has no page for.
-  const CUSTOM_ONLY_CARDS = new Set(["cardData"]);
+  const CUSTOM_ONLY_CARDS = new Set(["cardData", "cardDoorbell"]);
   function isCustomModel(panel) { return panel?.model === "custom"; }
   function cardTypeAllowed(panel, type) { return !CUSTOM_ONLY_CARDS.has(type) || isCustomModel(panel); }
   function newPanel(name) {

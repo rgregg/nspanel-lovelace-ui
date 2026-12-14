@@ -49,8 +49,13 @@ def _default_status():
     return device.status()
 
 
+def _default_doorbell_test(panel):
+    import doorbell
+    return doorbell.test_ring(panel)
+
+
 def make_server(port, token, render=_default_render, entities=_default_entities, thumbnails=_default_thumbnails,
-                status=_default_status):
+                status=_default_status, doorbell_test=_default_doorbell_test):
     entity_cache = {"at": 0.0, "value": []}
     entity_lock = threading.Lock()
     thumbnail_cache = {}
@@ -80,7 +85,7 @@ def make_server(port, token, render=_default_render, entities=_default_entities,
             if not hmac.compare_digest(supplied.encode(), token.encode()):
                 self.reply(403, {"error": "Forbidden"})
                 return
-            if self.path not in ("/render", "/entities", "/thumbnails", "/status"):
+            if self.path not in ("/render", "/entities", "/thumbnails", "/status", "/doorbell-test"):
                 self.reply(404, {"error": "Not found"})
                 return
             try:
@@ -105,6 +110,15 @@ def make_server(port, token, render=_default_render, entities=_default_entities,
                 except Exception:
                     logging.exception("Thumbnails failed")
                     self.reply(500, {"error": "Could not render card thumbnails."})
+                return
+            if self.path == "/doorbell-test":
+                panel = body.get("panel")
+                if not isinstance(panel, str) or not panel:
+                    self.reply(400, {"error": "Expected a panel name."})
+                elif doorbell_test(panel):
+                    self.reply(200, {"ok": True})
+                else:
+                    self.reply(404, {"error": f"No running panel '{panel}'. Save the configuration first."})
                 return
             if self.path == "/status":
                 try:

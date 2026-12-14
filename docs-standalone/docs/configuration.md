@@ -106,6 +106,7 @@ What the model decides:
 | TFT firmware updates (`updateMode`, `displayURL-*`, `displayFirmwareVersion`) | yes | never; the settings are ignored |
 | `buttons` (sets up Tasmota) | yes | not allowed |
 | `cardData` cards | not allowed (a Nextion has no such page) | yes |
+| `cardDoorbell` cards | not allowed | yes, when the device announces `doorbell` |
 
 A custom-firmware device announces itself in its startup event with extra `key=value` fields after the usual
 display version and model, which stay the NSPanel protocol level it speaks:
@@ -116,8 +117,8 @@ event,startup,55,eu,device=nightstand-screen,fw=v1.4,screen=800x480,board=crowpa
 
 `device` says it is not a Nextion NSPanel; `fw` is its firmware version, `screen` its size in pixels, `board` which
 board it runs on (nightstand-screen: `sunton-4.3`, `crowpanel-7`, `waveshare-7b`; firmware from 2026-12-14 on) and
-`caps` what it can do (`cardData`, `touch`, `lux` for a light sensor that sets the backlight under the add-on's brightness,
-`voice`). The add-on logs the announcement, and never offers a TFT update to a device that announces itself, even
+`caps` what it can do (`cardData`, `touch`, `doorbell` for the doorbell page and its camera frames, `lux` for a light
+sensor that sets the backlight under the add-on's brightness, `voice`). The add-on logs the announcement, and never offers a TFT update to a device that announces itself, even
 when its panel still says `eu`. A real NSPanel sends no extra fields. The log warns when a `custom` panel's device
 does not announce itself, or does not list `cardData` while the panel has a `cardData` card.
 

@@ -14,9 +14,21 @@ import device
 from firmware import firmware_settings
 
 CARD_TYPES = ["cardEntities", "cardGrid", "cardQR", "cardPower", "cardMedia",
-              "cardThermo", "cardAlarm", "cardUnlock", "cardData"]
+              "cardThermo", "cardAlarm", "cardUnlock", "cardData", "cardDoorbell"]
 DATA_LAYOUTS = ("full", "top-bottom", "columns", "columns-60", "grid")
 DATA_SECTIONS = ("stats", "status", "trend", "gauge", "alerts")
+
+
+def validate_doorbell_card(name, card):
+    """cardDoorbell: the doorbell entity that rings, the camera to show, and how long (see doorbell.py)."""
+    bell, camera = card.get("doorbell"), card.get("camera")
+    if not isinstance(bell, str) or not bell.split(".")[0] in ("event", "binary_sensor", "input_boolean") or "." not in bell:
+        raise ConfigError(f"{name}: cardDoorbell needs a doorbell: an event.* or binary_sensor.* entity.")
+    if not isinstance(camera, str) or not camera.startswith("camera."):
+        raise ConfigError(f"{name}: cardDoorbell needs a camera: a camera.* entity.")
+    timeout = card.get("timeout", 30)
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or not 0 <= timeout <= 600:
+        raise ConfigError(f"{name}: cardDoorbell timeout must be 0 to 600 seconds (0: only a tap closes it).")
 
 
 def validate_data_card(name, card):
@@ -141,7 +153,7 @@ def validate(config):
             items = panel.get(field, config.get(field, []) if field == "hiddenCards" else None)
             if not isinstance(items, list):
                 raise ConfigError(f"{name}.{field} must be a list.")
-            if field == "cards" and not items:
+            if field == "cards" and not [c for c in items if not (isinstance(c, dict) and c.get("type") == "cardDoorbell")]:
                 raise ConfigError(f"{name}: add at least one card before saving.")
             for card in items:
                 if not isinstance(card, dict) or card.get("type") not in CARD_TYPES:
@@ -153,6 +165,8 @@ def validate(config):
                                       "firmware); an NSPanel has no such page.")
                 if card["type"] == "cardData":
                     validate_data_card(f"{name}.{field}", card)
+                if card["type"] == "cardDoorbell":
+                    validate_doorbell_card(f"{name}.{field}", card)
             cards.extend(items)
         for card in cards + [panel["screensaver"]]:
             if "entity" in card and not isinstance(card["entity"], str):

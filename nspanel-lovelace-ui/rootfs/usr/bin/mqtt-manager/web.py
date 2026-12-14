@@ -287,6 +287,9 @@ def handler_for(store, allowed_peer="172.30.32.2", credentials=None):
                     result = {"yaml": text}
                 elif self.path == "/api/preview":
                     result = forward_preview(body)
+                elif self.path == "/api/doorbell-test":
+                    # Shows a running panel's doorbell page as if the doorbell rang (no Home Assistant change).
+                    result = forward_backend("/doorbell-test", {"panel": str(body.get("panel") or "")})
                 elif self.path == "/api/config":
                     result = store.save(body.get("yaml"), body.get("revision"))
                 else:

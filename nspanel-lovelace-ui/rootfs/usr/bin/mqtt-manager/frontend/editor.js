@@ -161,7 +161,17 @@ function entityField(parent, object, key, title, domains) {
 }
 // One option of a card, drawn from CARD_INFO: text, select, entity picker or a group of checkboxes.
 function optionField(parent, card, spec) {
-  if (spec.kind === "entity") { entityField(parent, card, spec.key, spec.label, EditorModel.domainsFor(card.type)); return; }
+  if (spec.kind === "entity") { entityField(parent, card, spec.key, spec.label, spec.domains || EditorModel.domainsFor(card.type)); return; }
+  if (spec.kind === "number") {
+    const label = element("label", spec.label), input = element("input");
+    input.type = "number"; input.min = "0"; input.placeholder = spec.placeholder || ""; input.value = card[spec.key] ?? "";
+    input.onchange = () => { if (input.value === "") delete card[spec.key]; else card[spec.key] = Number(input.value); changed(); };
+    label.append(input); parent.append(label); return;
+  }
+  if (spec.kind === "doorbellTest") {  // shows the saved page on the running screen, as if the doorbell rang
+    parent.append(action(spec.label, async () => { await api("doorbell-test", {panel: selected}); message("Rang the doorbell page on the screen."); }, "btn"));
+    return;
+  }
   if (spec.kind === "cardlink") {
     const label = element("label", spec.label);
     label.append(cardLinkSelect(config.nspanels[selected], card, card[spec.key], spec.label, value => { setOrDelete(card, spec.key, value); render(); }));
@@ -353,7 +363,7 @@ function entities(parent, card, title = "Entities", {slots = true, key = "entiti
 // Page types: their icon in the filmstrip and the page header.
 const TYPE_ICONS = {cardEntities: "format-list-bulleted", cardGrid: "view-grid-outline", cardGrid2: "view-grid-plus-outline", cardThermo: "thermostat",
   cardMedia: "music", cardAlarm: "shield-home-outline", cardQR: "qrcode", cardPower: "lightning-bolt-outline", cardChart: "chart-line",
-  cardUnlock: "lock-open-outline", cardData: "chart-box-outline", saver: "weather-night"};
+  cardUnlock: "lock-open-outline", cardData: "chart-box-outline", cardDoorbell: "doorbell-video", saver: "weather-night"};
 const typeLabel = type => CARD_INFO[type]?.label ?? type ?? "Page";
 const pageTitle = card => card.title || typeLabel(card.type);
 // A floating menu (the page's ⋮ menu): items are {label, icon, run, disabled, checked, danger, kbd}, or "-" for a divider.

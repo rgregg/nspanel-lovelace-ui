@@ -83,6 +83,19 @@ class Screen {
     return this;
   }
 
+  // A doorbell camera frame (a baseline JPEG, Uint8Array) for the doorbell page (pageType~cardDoorbell).
+  // Returns true when it was drawn.
+  image(jpeg) {
+    const bytes = jpeg instanceof Uint8Array ? jpeg : new Uint8Array(jpeg);
+    const ptr = this.m._malloc(bytes.length);
+    try {
+      this.m.HEAPU8.set(bytes, ptr);
+      return this.m._ns_image(ptr, bytes.length) === 1;
+    } finally {
+      this.m._free(ptr);
+    }
+  }
+
   // Lets `ms` of panel time pass (timers, animations, a touch's gesture).
   advance(ms) {
     this.m._ns_advance(ms | 0);

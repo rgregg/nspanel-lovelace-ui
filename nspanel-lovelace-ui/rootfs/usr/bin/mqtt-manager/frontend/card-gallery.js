@@ -61,6 +61,10 @@
         at(s, "sk-line", 72, 220 + i * 56, 200, 36, ["router", "frigate", "backup", "ups"][i]);
       });
     },
+    cardDoorbell(s) {
+      at(s, "sk-key", 0, 0, 320, 480); icon(s, "doorbell-video", 112, 150, 96);
+      at(s, "sk-line", 0, 260, 320, 34, "Front door"); at(s, "sk-line sk-dim", 0, 300, 320, 30, "When the doorbell rings");
+    },
     cardQR(s) {
       at(s, "sk-title", 0, 20, 320, 40, "Guest Wi-Fi");
       const code = at(s, "sk-qr", 50, 80, 220, 220);

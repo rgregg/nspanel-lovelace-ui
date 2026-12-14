@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const dir = require('node:path').resolve(__dirname, '../nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/frontend');
 const M = require(dir + '/editor-model.js');
 const INFO = require(dir + '/card-info.js');
-const TYPES = ['cardEntities', 'cardGrid', 'cardQR', 'cardPower', 'cardMedia', 'cardThermo', 'cardAlarm', 'cardUnlock', 'cardData'];
+const TYPES = ['cardEntities', 'cardGrid', 'cardQR', 'cardPower', 'cardMedia', 'cardThermo', 'cardAlarm', 'cardUnlock', 'cardData', 'cardDoorbell'];
 
 const config = () => ({mqtt_server: 'm', nspanels: {
   a: {panelRecvTopic: 'tele/a/RESULT', panelSendTopic: 'cmnd/a/CustomSend', weird: {x: 1}, cards: [{type: 'cardEntities', title: 'T', mystery: 5}]},
@@ -50,7 +50,7 @@ assert.deepEqual(M.domainsFor('cardThermo'), ['climate']); assert.equal(M.domain
 for (const type of TYPES) {
   const i = INFO[type]; assert.ok(i, type); assert.ok(i.label && i.summary.length > 10, type);
   assert.ok(Array.isArray(i.fields), type);
-  for (const f of i.fields) { assert.ok(f.key && f.label && ['entity', 'text', 'select', 'modes', 'font', 'cardlink'].includes(f.kind), `${type}.${f.key}`); }
+  for (const f of i.fields) { assert.ok(f.key && f.label && ['entity', 'text', 'select', 'modes', 'font', 'cardlink', 'number', 'doorbellTest'].includes(f.kind), `${type}.${f.key}`); }
 }
 assert.equal(Object.keys(INFO).length, TYPES.length);
 
@@ -144,8 +144,9 @@ assert.equal(M.isCustomModel({model: 'custom'}), true);
 assert.equal(M.isCustomModel({}), false);
 for (const type of TYPES) {
   assert.equal(M.cardTypeAllowed({model: 'custom'}, type), true, type);
-  assert.equal(M.cardTypeAllowed({model: 'eu'}, type), type !== 'cardData', type);
-  assert.equal(M.cardTypeAllowed({}, type), type !== 'cardData', type);
+  const nspanel = !['cardData', 'cardDoorbell'].includes(type);
+  assert.equal(M.cardTypeAllowed({model: 'eu'}, type), nspanel, type);
+  assert.equal(M.cardTypeAllowed({}, type), nspanel, type);
 }
 console.log('device types ok');
 

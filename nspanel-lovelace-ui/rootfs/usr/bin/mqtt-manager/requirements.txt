@@ -8,3 +8,4 @@ scheduler
 babel
 watchdog
 jinja2
+Pillow

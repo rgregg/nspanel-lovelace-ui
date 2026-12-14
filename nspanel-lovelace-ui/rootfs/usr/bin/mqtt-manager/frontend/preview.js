@@ -334,7 +334,8 @@
     const type = selection === "saver" ? result.screensaver?.type : card?.type;
     if (!type) return null;
     const device = result.device || null;
-    if (type === "cardData" && (result.model !== "custom" || (device && !(device.caps || []).includes("cardData")))) return {state: "nocap", type, device, model: result.model};
+    const cap = {cardData: "cardData", cardDoorbell: "doorbell"}[type];
+    if (cap && (result.model !== "custom" || (device && !(device.caps || []).includes(cap)))) return {state: "nocap", type, device, model: result.model, cap};
     if (result.model !== "custom" || !window.NSScreenPreview) return null;
     const lib = await window.NSScreenPreview.load();
     const saved = data; data = result;
@@ -361,8 +362,8 @@
     const what = problem.type.startsWith("screensaver") ? `the \u201c${problem.type}\u201d screensaver` : `${typeLabel(problem.type)} pages`;
     if (problem.state === "nocap") {
       return [`${who} can't show ${what}.`, problem.model === "custom"
-        ? "The device does not say it can (no cardData in its capabilities), so the add-on does not send them."
-        : "Only screens running their own firmware (model custom) have data pages; the add-on skips this page here."];
+        ? `The device does not say it can (no ${problem.cap || "cardData"} in its capabilities), so the add-on does not send them.`
+        : "Only screens running their own firmware (model custom) have these pages; the add-on skips this page here."];
     }
     if (problem.state === "stale") return [`${who} can't draw ${what}.`, "The screen would keep showing the page it showed before (after a restart, \u201cWaiting for Home Assistant\u201d)."];
     if (problem.state === "startup") return [`${who} can't draw ${what}.`, "The screen would show \u201cWaiting for Home Assistant\u201d instead."];

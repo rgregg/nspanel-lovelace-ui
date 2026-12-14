@@ -79,7 +79,8 @@ def _build(panel, settings, errors):
                 continue
             card.hidden = hidden
             card.preview_index = position  # index in its own list, so the editor can find the card
-            (panel.hidden_cards if hidden else panel.cards)[iid] = card
+            carousel = not hidden and config.get("type") != "cardDoorbell"  # a doorbell page is never navigated to
+            (panel.cards if carousel else panel.hidden_cards)[iid] = card
             if card.navigate_key:
                 panel.navigate_keys[card.navigate_key] = iid
             cards.append(card)

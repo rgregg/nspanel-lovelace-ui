@@ -8,6 +8,7 @@ from libs.localization import get_translation
 import panel_cards
 import data_cards
 import device
+import doorbell
 import logging
 import dateutil.parser as dp
 import babel
@@ -783,6 +784,8 @@ def card_factory(locale, settings, panel):
             card = UnlockCard(locale, settings, panel)
         case 'cardData':
             card = data_cards.DataCard(locale, settings, panel)
+        case 'cardDoorbell':
+            card = doorbell.DoorbellCard(locale, settings, panel)
         case _:
             logging.error("card type %s not implemented", settings["type"])
             return "NotImplemented", None

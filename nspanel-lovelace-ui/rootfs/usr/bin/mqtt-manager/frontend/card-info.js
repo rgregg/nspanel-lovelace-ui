@@ -23,6 +23,11 @@
       fields: NAV, ...LIST},
     cardData: {label: "Data (custom firmware)", summary: "Read-only data page for panels with model custom (their own firmware, such as nightstand-screen): stat tiles, status lists, trends, gauges and problems, in one of five layouts.",
       fields: [{key: "layout", label: "Layout", kind: "select", options: ["full", "top-bottom", "columns", "columns-60", "grid"]}, ...NAV]},
+    cardDoorbell: {label: "Doorbell (custom firmware)", summary: "Shows the doorbell camera full screen when the doorbell rings, then goes back after the timeout or a tap. Never in the page carousel. Only screens whose firmware can show it (nightstand-screen) get it.",
+      fields: [{key: "doorbell", label: "Doorbell (rings the page)", kind: "entity", domains: ["event", "binary_sensor"]},
+        {key: "camera", label: "Camera", kind: "entity", domains: ["camera"]},
+        {key: "timeout", label: "Close after (seconds, 0 = only a tap)", kind: "number", placeholder: "30"},
+        {key: "doorbellTest", label: "Ring now (test)", kind: "doorbellTest"}]},
     cardQR: {label: "QR code", summary: "Shows a QR code, for example your guest Wi-Fi.",
       fields: [{key: "qrCode", label: "QR code text or link", kind: "text"}, ...NAV], entityList: true, listLabel: "Lines under the code"},
   };

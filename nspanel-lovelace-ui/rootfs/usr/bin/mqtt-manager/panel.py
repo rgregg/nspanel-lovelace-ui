@@ -13,6 +13,7 @@ from ha_cards import Screensaver, card_factory, detail_open
 import ha_control
 from firmware import FirmwareUpdater
 import device
+import doorbell
 
 class LovelaceUIPanel:
 
@@ -49,10 +50,16 @@ class LovelaceUIPanel:
         self.screensaver = None
         self.navigate_keys = {}
         self.entity_iids = {}
+        # cardDoorbell pages: shown when their doorbell rings, never part of the page carousel.
+        self.doorbells = []
+        self._doorbell_stream = None
+        self._doorbell_warned = False
 
         # generate cards for input settings
         for c in self.settings.get("cards"):
             iid, card = card_factory(self.settings["locale"], c, self)
+            if card and self._keep_doorbell(iid, card):
+                continue
              # Check if we acually got a card
             if card:
                 self.cards[iid] = card
@@ -75,7 +82,7 @@ class LovelaceUIPanel:
         # generate cards for input settings
         for c in self.settings.get("hiddenCards", []):
             iid, card = card_factory(self.settings["locale"], c, self)
-            if not card:
+            if not card or self._keep_doorbell(iid, card):
                 continue
             card.hidden = True
             self.hidden_cards[iid] = card
@@ -127,6 +134,77 @@ class LovelaceUIPanel:
 
         libs.panel_cmd.page_type(self.msg_out_queue, self.sendTopic, "pageStartup")
         self.setup_buttons()
+
+    def _keep_doorbell(self, iid, card):
+        """A doorbell page is kept apart from the cards: no navigation leads to it, it is not a default."""
+        if not isinstance(card, doorbell.DoorbellCard):
+            return False
+        card.hidden = True
+        self.hidden_cards[iid] = card
+        self.doorbells.append(card)
+        if card.navigate_key:
+            self.navigate_keys[card.navigate_key] = iid
+        return True
+
+    def doorbell_supported(self):
+        return self.device is not None and self.device.supports("doorbell") and not self.use_ha_api
+
+    def show_doorbell(self, card, reason):
+        """The doorbell rang (or a test): show its page, wake the screen, stream the camera."""
+        if self.updater.active:
+            return
+        if not self.doorbell_supported():
+            if not self._doorbell_warned:
+                logging.warning("Panel '%s': doorbell %s, but the screen %s; not shown", self.name, reason,
+                                "has not announced itself yet" if self.device is None else
+                                "does not announce the doorbell capability (needs nightstand-screen firmware with it, over MQTT)")
+                self._doorbell_warned = True
+            return
+        logging.info("Panel '%s': doorbell %s (%s), showing %s", self.name, reason, card.doorbell, card.camera)
+        if self.current_card is not card:
+            if not isinstance(self.current_card, doorbell.DoorbellCard) and self.current_card is not None:
+                self.privious_cards.append(self.current_card)
+            self.current_card = card
+        self.render_current_page(switchPages=True)  # again on a second ring: the screen's timeout starts over
+        deadline = time.monotonic() + (card.timeout or 600) + doorbell.SAFETY_MARGIN
+        stream = self._doorbell_stream
+        if not card.camera:
+            return
+        if stream is not None and stream.running() and stream.camera == card.camera:
+            stream.extend(deadline)
+            return
+        self._stop_doorbell()
+        post = getattr(self, "post", None)
+        self._doorbell_stream = doorbell.CameraStream(
+            self.name, card.camera, doorbell.screen_size(self.device), doorbell.image_topic(self.sendTopic),
+            self.msg_out_queue, deadline, on_deadline=(lambda: post(("DOORBELL:", "deadline"))) if post else None)
+
+    def close_doorbell(self):
+        """Leave the doorbell page for the page it replaced (a tap, or its timeout)."""
+        self._stop_doorbell()
+        if not isinstance(self.current_card, doorbell.DoorbellCard):
+            return
+        if len(self.privious_cards) == 0:
+            self.privious_cards.append(self.screensaver if not self.settings.get("screensaver", {}).get("disable", False)
+                                       else self.get_default_card())
+        self.current_card = self.privious_cards.pop()
+        self.render_current_page(switchPages=True)
+
+    def _stop_doorbell(self):
+        stream, self._doorbell_stream = getattr(self, "_doorbell_stream", None), None
+        if stream is not None:
+            stream.stop()
+
+    def doorbell_event(self, kind):
+        """A message for the panel's thread from the doorbell module: "test" (ring from the editor) or
+        "deadline" (the page's timeout passed and the screen did not close it)."""
+        if kind == "test":
+            if self.doorbells:
+                self.show_doorbell(self.doorbells[0], "test ring")
+            else:
+                logging.warning("Panel '%s': doorbell test, but the panel has no cardDoorbell card", self.name)
+        elif kind == "deadline":
+            self.close_doorbell()
 
     def setup_buttons(self):
         # Tasmota keeps these across restarts, but the panel may have been offline, or reset, when we last sent them.
@@ -194,6 +272,9 @@ class LovelaceUIPanel:
             return self.update_time()
         if entity_id == "dateAdditionalTemplate":
             return self.update_date()
+        for card in getattr(self, "doorbells", ()):
+            if card.rang(entity_id):
+                self.show_doorbell(card, "rang")
         active_detail = getattr(self, "_active_detail", None)
         if active_detail:
             if entity_id == active_detail[1]:
@@ -233,6 +314,8 @@ class LovelaceUIPanel:
         if switchPages or force:
             self._active_detail = None
             self._last_detail_payload = None
+            if not isinstance(self.current_card, doorbell.DoorbellCard):
+                self._stop_doorbell()  # the camera stops the moment the page closes
         if (switchPages or force) and self.current_card is self.screensaver:
             self.screensaver.invalidate()
         elif (switchPages or force) and hasattr(self.current_card, "invalidate"):
@@ -278,6 +361,9 @@ class LovelaceUIPanel:
             return
         if info is not None:
             logging.info("Panel '%s': %s", self.name, info.describe())
+            if getattr(self, "doorbells", None) and not info.supports("doorbell"):
+                logging.warning("Panel '%s' has a cardDoorbell card, but its device does not announce the doorbell "
+                                "capability; the doorbell page will not be shown", self.name)
             if device.is_custom(self.settings) and not info.supports("cardData") and any(
                     c.type == "cardData" for c in list(self.cards.values()) + list(self.hidden_cards.values())):
                 logging.warning("Panel '%s' has cardData cards, but its device does not announce cardData", self.name)
@@ -294,6 +380,14 @@ class LovelaceUIPanel:
         return list(self.cards.values())[0]
 
     def customrecv_event_callback(self, msg):
+        if msg.startswith("event,frameAck,"):  # one per doorbell camera frame: not logged
+            stream = getattr(self, "_doorbell_stream", None)
+            if stream is not None:
+                try:
+                    stream.ack(int(msg.split(",")[2]))
+                except ValueError:
+                    pass
+            return
         logging.debug("Recv Message from NsPanel (%s): %s", self.name, msg)
         device.heard(self.name)
         msg = msg.split(",")
@@ -360,6 +454,10 @@ class LovelaceUIPanel:
                     "btype": btype,
                     "value": value,
                 }
+                if btype == "bExit" and entity_id == "cardDoorbell":
+                    # Only while the doorbell page is up: a late close must not pop the page history again.
+                    self.close_doorbell()
+                    return
                 if btype == "bExit":
                     if entity_id in ["screensaver", "screensaver2", "screensaver3"] and self.settings.get("screensaver").get("doubleTapToUnlock") and value == "1":
                         return

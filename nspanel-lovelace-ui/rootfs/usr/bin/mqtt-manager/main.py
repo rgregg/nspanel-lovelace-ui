@@ -15,6 +15,7 @@ import sys
 from queue import Queue
 from mqtt import MqttManager
 import preview_server
+import doorbell
 from libs.mqtt_settings import MQTTConfigurationError, resolve_mqtt
 
 logging.getLogger("watchdog").propagate = False
@@ -144,6 +145,8 @@ def panel_thread_target(queue_in, name, settings_panel, queue_out):
     except Exception:
         logging.exception("Failed to initialize panel thread for '%s'", name)
         return
+    panel.post = queue_in.put  # for the doorbell stream's timeout, from its own thread
+    doorbell.register(name, queue_in.put)
     while True:
         try:
             msg = queue_in.get()
@@ -153,6 +156,8 @@ def panel_thread_target(queue_in, name, settings_panel, queue_out):
                 panel.ha_event_callback(msg[1])
             elif msg[0] == "BUTTON:":
                 panel.button_event(*msg[1])
+            elif msg[0] == "DOORBELL:":
+                panel.doorbell_event(msg[1])
         except Exception:
             logging.exception("Panel thread '%s' failed while handling queue message", name)
 
