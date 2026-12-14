@@ -222,13 +222,19 @@
   // The pane beside the editor: draws the selected card (or the screensaver) of the selected panel.
   const DRAWABLE = new Set(["cardEntities", "cardGrid", "cardGrid2", "cardThermo"]);
   function note(text, cls) { return element("p", text, cls); }
+  // Title, refresh, and (on narrow screens, where the preview is a bottom sheet) close.
+  function previewBar() {
+    const bar = element("div", undefined, "pv-bar"), tools = element("div", undefined, "actions");
+    tools.append(iconButton("refresh", "Refresh preview", () => window.refreshPreview()),
+      iconButton("close", "Close preview", () => $("preview-pane").classList.remove("sheeted"), "pv-close"));
+    bar.append(element("h2", "Preview"), tools);
+    return bar;
+  }
   async function paint(selection) {
     if (data.model === "custom") return paintCustom(selection);
     const root = $("preview-pane"), model = layoutModel(data.model), layout = await loadLayout(model);
     root.replaceChildren();
-    const bar = element("div", undefined, "pv-bar");
-    bar.append(element("h2", "Preview"));
-    bar.append(iconButton("refresh", "Refresh preview", () => window.refreshPreview())); root.append(bar);
+    root.append(previewBar());
     if (data.errors.length) root.append(note(data.errors.join("\n"), "pv-errors"));
     if (data.model && model !== data.model && !Object.hasOwn(ALIASES, data.model)) root.append(note(`Unknown panel model "${data.model}": drawn as the ${MODELS[model]} panel.`, "pv-note pv-model-note"));
     const stage = element("div", undefined, "pv-stage");
@@ -275,9 +281,7 @@
   async function paintCustom(selection) {
     const root = $("preview-pane");
     root.replaceChildren();
-    const bar = element("div", undefined, "pv-bar");
-    bar.append(element("h2", "Preview"));
-    bar.append(iconButton("refresh", "Refresh preview", () => window.refreshPreview())); root.append(bar);
+    root.append(previewBar());
     if (data.errors.length) root.append(note(data.errors.join("\n"), "pv-errors"));
     let lib;
     try {
@@ -357,7 +361,7 @@
       data = result; await paint(selection);
     },
     error(text) {
-      $("preview-pane").replaceChildren(element("h2", "Preview"), note(`Preview unavailable: ${text}`, "pv-errors"));
+      $("preview-pane").replaceChildren(previewBar(), note(`Preview unavailable: ${text}`, "pv-errors"));
     },
   };
 })();

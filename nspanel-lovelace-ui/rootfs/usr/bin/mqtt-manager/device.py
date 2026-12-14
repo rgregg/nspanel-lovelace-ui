@@ -10,6 +10,7 @@ the NSPanel protocol level it speaks, so add-ons that do not read the extra fiel
 """
 from dataclasses import dataclass, field
 import threading
+import time
 
 NSPANEL_MODELS = ("eu", "us-p", "us-l")
 CUSTOM = "custom"
@@ -92,3 +93,23 @@ def announced(panel_name):
     """The DeviceInfo the panel's device last announced, or None."""
     with _announced_lock:
         return _announced.get(panel_name)
+
+
+# When each panel last sent anything (any message on its receive topic), by panel name: the editor shows
+# which screens have been heard from since the add-on started.
+_heard = {}
+
+
+def heard(panel_name, now=None):
+    with _announced_lock:
+        _heard[panel_name] = time.time() if now is None else now
+
+
+def status(now=None):
+    """For each panel heard from or announced since the add-on started: seconds since it was last heard, and
+    what it announced. Panels missing here have not sent anything since the add-on started."""
+    now = time.time() if now is None else now
+    with _announced_lock:
+        names = set(_heard) | set(_announced)
+        return {name: {"heardSecondsAgo": round(now - _heard[name]) if name in _heard else None,
+                       "device": _announced[name].as_dict() if name in _announced else None} for name in sorted(names)}

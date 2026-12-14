@@ -224,3 +224,44 @@ class EditorProxyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PanelStatusTests(unittest.TestCase):
+    """The editor's screen tabs show which panels have been heard from since the add-on started."""
+
+    def setUp(self):
+        import device
+        self.device = device
+        device._heard.clear()
+        device._announced.clear()
+
+    def tearDown(self):
+        self.device._heard.clear()
+        self.device._announced.clear()
+
+    def test_status_reports_heard_and_announced_panels(self):
+        info = self.device.DeviceInfo('nightstand-screen', 'v1', '800x480', frozenset({'cardData'}), 'sunton-4.3')
+        self.device.heard('kitchen', now=1000)
+        self.device.remember('bedroom', info)
+        status = self.device.status(now=1042)
+        self.assertEqual(status['kitchen'], {'heardSecondsAgo': 42, 'device': None})
+        self.assertEqual(status['bedroom']['heardSecondsAgo'], None)
+        self.assertEqual(status['bedroom']['device']['board'], 'sunton-4.3')
+        self.assertNotIn('hall', status)
+
+    def test_status_route_needs_the_token(self):
+        server = preview_server.make_server(0, TOKEN, status=lambda: {'kitchen': {'heardSecondsAgo': 3, 'device': None}})
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            port = server.server_address[1]
+            self.assertEqual(post(port, '/status', {}, {'X-Preview-Token': TOKEN}),
+                             (200, {'panels': {'kitchen': {'heardSecondsAgo': 3, 'device': None}}}))
+            self.assertEqual(post(port, '/status', {})[0], 403)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_panel_messages_count_as_heard(self):
+        source = (BACKEND / 'panel.py').read_text()
+        self.assertIn('device.heard(self.name)', source)
+        self.assertIn('if path == "/api/status":', (BACKEND / 'web.py').read_text())

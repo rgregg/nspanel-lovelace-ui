@@ -303,6 +303,14 @@ class PreviewTabStaticTests(unittest.TestCase):
         self.assertIn('url("fonts/materialdesignicons-webfont.woff2")', css)
         self.assertNotRegex(css, r'url\("?https?://')
 
+    def test_roboto_is_bundled_with_its_license(self):
+        for weight in ('400', '500'):
+            self.assertTrue((FRONTEND / f'fonts/roboto-{weight}.woff2').is_file())
+            self.assertIn(f'"/fonts/roboto-{weight}.woff2"', (FRONTEND.parent / 'web.py').read_text())
+            self.assertIn(f'url("fonts/roboto-{weight}.woff2")', (FRONTEND / 'style.css').read_text())
+        self.assertIn('Open Font License', (FRONTEND / 'fonts/LICENSE-roboto.txt').read_text())
+        self.assertNotRegex((FRONTEND / 'style.css').read_text(), r'https?://')
+
     def test_web_server_serves_every_new_asset(self):
         source = (FRONTEND.parent / 'web.py').read_text()
         for path in ('/preview.js', '/mdi.css', '/layouts/eu.json', '/layouts/us-l.json', '/layouts/us-p.json', '/fonts/materialdesignicons-webfont.woff2',

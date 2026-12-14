@@ -5,7 +5,9 @@ const assert = require('node:assert/strict');
 const root = require('node:path').resolve(__dirname, '..');
 const backend = root + '/nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager';
 const dir = fs.mkdtempSync('/tmp/nspanel-browser-');
-fs.copyFileSync(backend + '/panels.yaml.example', dir + '/panels.yaml');
+// A comment and odd spacing: saving an unchanged draft must write the file back exactly as it was.
+const original = '# Kept by the editor when nothing changes\n' + fs.readFileSync(backend + '/panels.yaml.example', 'utf8');
+fs.writeFileSync(dir + '/panels.yaml', original);
 const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\nsys.path.insert(0, ${JSON.stringify(backend)})\nfrom web import *\ns=ThreadingHTTPServer(('127.0.0.1',0), handler_for(ConfigStore(${JSON.stringify(dir + '/panels.yaml')}), '127.0.0.1'))\nprint(s.server_port, flush=True)\ns.serve_forever()`]);
 (async () => {
   let browser;
@@ -28,21 +30,69 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
       screensaver: {type: 'screensaver', commands: []}}};
     await page.route('**/api/preview', route => route.fulfill({status: previewReply.status, contentType: 'application/json', body: JSON.stringify(previewReply.body)}));
     await page.route('**/api/entities*', route => route.fulfill({status: entityReply.status, contentType: 'application/json', body: JSON.stringify(entityReply.body)}));
+    let statusReply = {panels: {name_of_your_panel: {heardSecondsAgo: 30, device: null}}};
+    await page.route('**/api/status', route => route.fulfill({contentType: 'application/json', body: JSON.stringify(statusReply)}));
+    const loaded = () => page.locator('#status', {hasText: 'All changes applied'}).waitFor();
+    const menu = async item => { await page.getByRole('button', {name: 'More actions'}).click(); await page.getByRole('menuitem', {name: item}).click(); };
+    const settings = () => page.getByRole('button', {name: 'Screen settings', exact: true}).click();
+    const closeSettings = () => page.getByRole('button', {name: 'Close screen settings'}).click();
+    const saveButton = page.getByRole('button', {name: 'Save and apply', exact: true});
     await page.goto(`http://127.0.0.1:${port}/`);
-    await page.getByText('Configuration loaded.', {exact:false}).waitFor();
-    await page.getByText('Advanced panel settings').click();
-    await page.getByLabel('Locale', {exact:true}).fill('en_US');
-    await page.getByLabel('Locale', {exact:true}).press('Tab');
-    await page.getByRole('button',{name:'Save & apply',exact:true}).click();
+    await loaded();
+    // Opens on the first screen's first page (not the screensaver), with the screen tabs in the toolbar.
+    await page.getByRole('tab', {name: 'name_of_your_panel'}).and(page.locator('[aria-selected=true]')).waitFor();
+    await page.getByRole('button', {name: 'Test Entities Card', exact: true}).and(page.locator('[aria-pressed=true]')).waitFor();
+    assert.equal(await page.locator('.tab .off').count(), 0, 'heard from: no offline dot');
+    // Nothing edited: no Save button. Visiting every page and the settings must not change the draft.
+    assert.equal(await saveButton.isVisible(), false);
+    for (const name of ['Hidden Entities Card (hidden)', 'Screensaver', 'Test Entities Card']) {
+      const pageTab = page.getByRole('button', {name, exact: true});
+      if (await pageTab.count()) await pageTab.first().click();
+    }
+    await settings(); await page.getByText('Physical buttons', {exact: true}).click(); await closeSettings();
+    await page.locator('#status', {hasText: 'All changes applied'}).waitFor();
+    assert.equal(await saveButton.isVisible(), false);
+    // Saving an unchanged draft writes the file back byte for byte (comments and formatting kept).
+    await page.evaluate(() => save());
     await page.getByText('Saved. The panel backend', {exact:false}).waitFor();
+    assert.equal(fs.readFileSync(dir + '/panels.yaml', 'utf8'), original, 'unchanged save keeps the file');
+    // An edit shows the Save button, the status and a dot on the screen's tab; undoing it by hand clears them.
+    await settings();
+    const locale = page.getByLabel('Locale', {exact:true}), firstLocale = await locale.inputValue();
+    await locale.fill('fr_FR'); await locale.press('Tab');
+    await closeSettings();
+    await page.locator('#status', {hasText: 'Unsaved changes'}).waitFor();
+    assert(await saveButton.isVisible());
+    assert(await page.locator('.tab[aria-selected=true] .edited').isVisible(), 'edited dot on the tab');
+    await settings(); await locale.fill(firstLocale); await locale.press('Tab'); await closeSettings();
+    await page.locator('#status', {hasText: 'All changes applied'}).waitFor();
+    await saveButton.waitFor({state: 'hidden'});
+    // A failed save keeps the draft and says why; Ctrl+S saves.
+    await settings(); await locale.fill('en_US'); await locale.press('Tab'); await closeSettings();
+    await page.route('**/api/config', route => route.request().method() === 'POST'
+      ? route.fulfill({status: 409, contentType: 'application/json', body: JSON.stringify({error: 'The file changed on disk.'})}) : route.continue(), {times: 1});
+    await saveButton.click();
+    await page.locator('#toast.error', {hasText: 'Not saved: The file changed on disk.'}).waitFor();
+    await page.locator('#status', {hasText: 'Not saved'}).waitFor();
+    assert(await saveButton.isVisible(), 'Save stays available after a failure');
+    await page.getByRole('button', {name: 'Dismiss'}).click();
+    await page.keyboard.press('Control+s');
+    await page.getByText('Saved. The panel backend', {exact:false}).waitFor();
+    await saveButton.waitFor({state: 'hidden'});
     assert(fs.existsSync(dir+'/panels.yaml.bak'));
-    await page.getByRole('button',{name:'Import YAML',exact:true}).click();
+    assert.match(fs.readFileSync(dir + '/panels.yaml', 'utf8'), /locale: en_US/);
+    await menu('Import YAML');
     await page.getByLabel('Configuration YAML').fill('imported:\n  module: nspanel-lovelace-ui\n  class: NsPanelLovelaceUIManager\n  config:\n    panelRecvTopic: tele/imported/RESULT\n    panelSendTopic: cmnd/imported/CustomSend\n    cards:\n      - type: cardEntities\n        title: Imported room\n        entities:\n          - entity: light.kitchen\n');
     await page.getByRole('button',{name:'Preview import',exact:true}).click();
     await page.getByRole('button',{name:'Add to draft',exact:true}).click();
     await page.getByRole('button',{name:'Visual editor',exact:true}).click();
-    await page.getByLabel('Panel', {exact:true}).selectOption('imported');
-    await page.getByRole('button',{name:'Imported room',exact:true}).click();
+    await page.locator('#visual-wrap').waitFor();
+    // Switching screens opens the new screen's first page; arrow keys move between the tabs.
+    await page.getByRole('tab', {name: 'name_of_your_panel'}).focus();
+    await page.keyboard.press('ArrowRight');
+    await page.getByRole('tab', {name: 'imported'}).and(page.locator('[aria-selected=true]')).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.panel), 'imported');
+    await page.getByRole('button',{name:'Imported room',exact:true}).and(page.locator('[aria-pressed=true]')).waitFor();
     await page.getByRole('heading',{name:'Imported room',exact:true}).waitFor();
     // Card type gallery: real thumbnail for Entities, sketch for the rest and for a failed thumbnail.
     await page.getByRole('button',{name:/^Card type:/}).click();
@@ -75,17 +125,19 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('.gallery-tile', {hasText: 'Entities'}).click();
     await page.getByRole('heading', {name: 'Entities', exact: true}).waitFor();
     // Rename the panel: key and default topics follow, position and other settings stay.
-    await page.getByRole('button',{name:'Rename panel',exact:true}).click();
-    await page.getByLabel('Rename panel', {exact:true}).fill('lounge');
-    await page.getByLabel('Rename panel', {exact:true}).press('Enter');
-    await page.getByRole('heading',{name:'lounge',exact:true}).waitFor();
-    await page.getByRole('button',{name:'YAML editor',exact:true}).click();
+    await settings();
+    await page.getByLabel('Screen name', {exact:true}).fill('lounge');
+    await page.getByLabel('Screen name', {exact:true}).press('Tab');
+    await page.getByRole('heading',{name:'lounge settings',exact:true}).waitFor();
+    await closeSettings();
+    await page.getByRole('tab',{name:'lounge'}).waitFor();
+    await menu('Edit all as YAML');
     await page.waitForFunction(() => document.getElementById('yaml').value.includes('lounge'));
     const renamed = await page.locator('#yaml').inputValue();
     assert(/lounge:/.test(renamed) && /tele\/lounge\/RESULT/.test(renamed) && !/imported:/.test(renamed), 'rename rewrote key and topics');
     await page.getByRole('button',{name:'Visual editor',exact:true}).click();
     // Add a card, hide it, then remove an entity with its icon button.
-    await page.getByLabel('Panel', {exact:true}).selectOption('lounge');
+    await page.getByRole('tab', {name: 'lounge'}).click();
     await page.getByRole('button',{name:'Add card',exact:true}).click();
     await page.locator('.gallery-tile', {hasText: 'QR code'}).click();
     await page.getByRole('heading',{name:'QR code',exact:true}).waitFor();
@@ -170,6 +222,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.getByLabel('No screensaver', {exact:false}).uncheck();
     assert.equal(await page.evaluate(() => 'disable' in config.nspanels.lounge.screensaver), false);
     // Physical buttons: left defaults to its relay; the right one can run Home Assistant services per gesture.
+    await settings();
     await page.getByText('Physical buttons', {exact:true}).click();
     assert.equal(await page.getByLabel('Left button mode').inputValue(), 'relay');
     assert.equal(await page.getByLabel('Right button mode').inputValue(), 'off');
@@ -182,20 +235,26 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     assert.deepEqual(await page.evaluate(() => config.nspanels.lounge.buttons.right.single), {service: 'light.turn_on', entity: 'light.desk_lamp', data: {brightness: 80}});
     await page.getByLabel('Right button mode').selectOption('off');
     assert.equal(await page.evaluate(() => config.nspanels.lounge.buttons.right.mode), 'off');
-    // A new panel needs a valid, unique name.
-    await page.getByRole('button',{name:'New panel',exact:false}).click();
-    await page.getByLabel('New panel name').fill('lounge');
-    await page.getByRole('button',{name:'Create panel',exact:true}).click();
+    await closeSettings();
+    // A new screen needs a valid, unique name; it opens on its (empty) page list.
+    await page.getByRole('button',{name:'Add a screen',exact:true}).click();
+    await page.getByLabel('New screen name').fill('lounge');
+    await page.getByRole('button',{name:'Create screen',exact:true}).click();
     await page.getByText('already exists').waitFor();
-    await page.getByLabel('New panel name').fill('study');
-    await page.getByRole('button',{name:'Create panel',exact:true}).click();
-    await page.getByRole('heading',{name:'study',exact:true}).waitFor();
-    await page.getByRole('button',{name:'Save & apply',exact:true}).click();
-    // Saving needs at least one card per panel, so remove the empty new panel again.
+    await page.getByLabel('New screen name').fill('study');
+    await page.locator('#new-panel-dialog').getByLabel('Panel model').selectOption('custom');
+    await page.getByRole('button',{name:'Create screen',exact:true}).click();
+    await page.getByRole('tab',{name:'study'}).and(page.locator('[aria-selected=true]')).waitFor();
+    await page.getByText('No pages yet').waitFor();
+    assert.equal(await page.evaluate(() => config.nspanels.study.model), 'custom');
+    await saveButton.click();
+    await page.locator('#toast.error', {hasText: 'Not saved'}).waitFor();
+    // Saving needs at least one card per panel, so remove the empty new screen again.
     page.once('dialog', dialog => dialog.accept());
-    await page.getByRole('button',{name:'Delete panel',exact:true}).click();
-    await page.getByRole('heading',{name:'study',exact:true}).waitFor({state:'detached'});
-    await page.getByRole('button',{name:'Save & apply',exact:true}).click();
+    await settings();
+    await page.getByRole('button',{name:'Remove screen',exact:true}).click();
+    await page.getByRole('tab',{name:'study'}).waitFor({state:'detached'});
+    await saveButton.click();
     await page.getByText('Saved. The panel backend', {exact:false}).waitFor();
     await page.screenshot({path:dir+'/editor-desktop.png',fullPage:true});
     await page.setViewportSize({width:390,height:844});
@@ -216,7 +275,11 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.getByLabel('Show all entities').check();
     await page.locator('.picker-option', {hasText: /Hall thermostat/}).waitFor();
     entityReply = {status: 503, body: {error: 'down'}};
-    await page.reload(); await page.getByText('Configuration loaded.', {exact:false}).waitFor();
+    // A screen not heard from since the add-on started gets a grey dot on its tab.
+    statusReply = {panels: {}};
+    await page.reload(); await loaded();
+    await page.locator('.tab[data-panel=name_of_your_panel] .off').waitFor();
+    await page.getByText('Not heard from since the add-on started').waitFor();
     await page.evaluate(() => { window.pickedValue = null; document.body.append(EntityPicker.create({value: '', onChange: v => { window.pickedValue = v; }, label: 'Fallback entity'})); });
     const plain = page.getByRole('combobox', {name: 'Fallback entity'});
     await plain.fill('sensor.typed_by_hand'); await plain.press('Tab');
@@ -224,7 +287,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     assert.equal(await page.evaluate(() => window.pickedValue), 'sensor.typed_by_hand');
     // Closing the gallery while it is still loading must not leave the + button stuck.
     thumbDelay = 1500;
-    await page.reload(); await page.getByText('Configuration loaded.', {exact:false}).waitFor();
+    await page.reload(); await loaded();
     await page.getByRole('button',{name:'Add card',exact:true}).click();
     await page.locator('#card-gallery').waitFor();
     await page.keyboard.press('Escape');
@@ -386,31 +449,40 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     assert(custom.notes.some(n => n.includes('has not announced itself')), custom.notes.join(' | '));
     await page.locator('#preview-pane').screenshot({path: `${dir}/preview-custom-crowpanel.png`});
     // model custom (own firmware): no TFT updates or Tasmota buttons, and the gallery offers Data cards.
-    await page.locator('details.panel-advanced').evaluate(d => { d.open = true; });
-    const modelSelect = page.getByLabel('Panel model'), firstModel = await modelSelect.inputValue();
+    await settings();
+    const modelSelect = page.locator('#settings-sheet').getByLabel('Panel model'), firstModel = await modelSelect.inputValue();
     assert.deepEqual(await modelSelect.locator('option').evaluateAll(o => o.map(x => x.value)), ['eu', 'us-p', 'us-l', 'custom']);
     await modelSelect.selectOption('custom');
-    assert(!(await page.getByLabel('TFT firmware updates').isVisible()), 'TFT field hidden for custom');
-    assert(!(await page.locator('details.panel-buttons').isVisible()), 'buttons hidden for custom');
+    await page.getByLabel('TFT firmware updates').waitFor({state: 'detached'});
+    assert.equal(await page.locator('#settings-sheet details.panel-buttons').count(), 0, 'no buttons for custom');
+    await closeSettings();
     await page.getByRole('button', {name: 'Add card'}).click();
     await page.locator('.gallery-tile', {hasText: 'Data (custom firmware)'}).waitFor();
     await page.locator('#gallery-cancel').click();
+    await settings();
     await modelSelect.selectOption(firstModel);
-    assert(await page.getByLabel('TFT firmware updates').isVisible(), 'TFT field back for an NSPanel model');
-    assert(await page.locator('details.panel-buttons').isVisible(), 'buttons back for an NSPanel model');
+    await page.getByLabel('TFT firmware updates').waitFor();
+    assert(await page.locator('#settings-sheet details.panel-buttons').isVisible(), 'buttons back for an NSPanel model');
+    await closeSettings();
+    // Narrow: no preview column; the Preview button opens it as a bottom sheet, Escape closes it.
     await page.setViewportSize({width:390,height:844});
-    const narrowEditor = await page.locator('#visual').boundingBox(), narrowPane = await page.locator('#preview-pane').boundingBox();
-    assert(narrowPane.y >= narrowEditor.y + narrowEditor.height - 1, 'pane stacks under the editor');
+    assert.equal(await page.locator('#preview-pane').isVisible(), false, 'no preview column when narrow');
+    await page.getByRole('button', {name: 'Preview', exact: true}).click();
+    await page.locator('#preview-pane.sheeted').waitFor();
+    assert(await page.locator('#preview-pane').isVisible());
+    await page.screenshot({path: dir + '/narrow-preview.png'});
+    await page.keyboard.press('Escape');
+    await page.locator('#preview-pane.sheeted').waitFor({state: 'detached'});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({width:1360,height:1000});
     previewReply = {status: 503, body: {error: 'service down'}};
     await page.getByRole('button',{name:'Refresh preview',exact:true}).click();
     await page.getByText('Preview unavailable: service down').waitFor();
     await page.getByLabel('Locale', {exact:false}).count();  // editing still works while the preview is down
-    await page.getByRole('button',{name:'YAML editor',exact:true}).click();
+    await menu('Edit all as YAML');
     await page.locator('#preview-pane').waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log('Screenshots: ' + dir);
-    console.log('Browser smoke passed: load, edit, save, backup, AppDaemon import, merge, visual editor, per-model preview (eu, us-l, us-p, custom) incl. thermostat, model custom settings, mobile layout; no page errors.');
+    console.log('Browser smoke passed: load (first page), screen tabs, save states, unchanged save keeps the file, save errors, Ctrl+S, edit, save, backup, AppDaemon import, merge, visual editor, screen settings sheet, per-model preview (eu, us-l, us-p, custom) incl. thermostat, model custom settings, mobile layout; no page errors.');
   } finally {if(browser) await browser.close(); server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

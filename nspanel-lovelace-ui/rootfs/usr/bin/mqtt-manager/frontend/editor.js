@@ -1,6 +1,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let config = null, revision, selected, selectedCard = "saver", cardTypes = [], dirty = false, yamlMode = false, preview;
+// What is on disk: its text and the configuration it parses to. Saving an unchanged draft writes this text back
+// as it is, so comments and formatting survive.
+let saved = {yaml: "", json: ""}, saving = false, panelStatus = null;
 const unsafeKeys = new Set(["__proto__", "constructor", "prototype"]);
 function element(tag, text, cls) {
   const node = document.createElement(tag);
@@ -8,8 +11,49 @@ function element(tag, text, cls) {
   if (cls) node.className = cls;
   return node;
 }
-function message(text, error = false) { $("message").textContent = text; $("message").classList.toggle("error", error); }
-function changed() { dirty = true; $("dirty").textContent = "Unsaved changes"; schedulePreview(); }
+// Messages are shown as a toast; errors stay until dismissed.
+let toastTimer;
+function toast(text, {error = false, actionLabel, onAction, timeout} = {}) {
+  const box = $("toast"), act = $("toast-action");
+  $("toast-text").textContent = text; box.classList.toggle("error", error); box.classList.add("show");
+  act.hidden = !actionLabel; act.textContent = actionLabel || "";
+  act.onclick = () => { hideToast(); onAction?.(); };
+  clearTimeout(toastTimer);
+  const wait = timeout ?? (error ? 0 : actionLabel ? 8000 : 5000);
+  if (wait) toastTimer = setTimeout(hideToast, wait);
+}
+// A decorative icon: hidden from screen readers, so it never becomes part of a button's name.
+function mdi(name, cls = "") { const icon = element("span", undefined, `mdi mdi-${name} ${cls}`.trim()); icon.setAttribute("aria-hidden", "true"); return icon; }
+function hideToast() { $("toast").classList.remove("show"); clearTimeout(toastTimer); }
+function message(text, error = false) { toast(text, {error}); }
+// Objects shown in the form before they exist in the draft (a missing screensaver section): they join the draft
+// on the first edit, so merely opening a page never changes the configuration.
+let attachOnEdit = [];
+function changed() {
+  for (const [parent, key, object] of attachOnEdit) if (parent[key] === undefined && Object.keys(object).length) parent[key] = object;
+  updateStatus(); schedulePreview();
+}
+function draftJson() { return JSON.stringify(config); }
+function isDirty() { return yamlMode ? $("yaml").value !== saved.yaml : draftJson() !== saved.json; }
+function savedPanel(name) { try { return JSON.stringify(JSON.parse(saved.json).nspanels?.[name]); } catch (error) { return undefined; } }
+// The toolbar status and the Save button follow the draft: unchanged, unsaved changes, or applying.
+function updateStatus(state) {
+  dirty = isDirty();
+  const status = $("status"), mode = state || (saving ? "saving" : dirty ? "dirty" : "ok");
+  const [icon, text] = {ok: ["check-circle-outline", "All changes applied"], dirty: ["circle-edit-outline", "Unsaved changes"],
+    saving: ["progress-upload", "Applying…"], bad: ["alert-circle-outline", "Not saved"], loading: ["progress-clock", "Loading…"]}[mode];
+  status.className = `status ${mode}`;
+  status.firstElementChild.className = `mdi mdi-${icon}`; status.lastElementChild.textContent = text;
+  const save = $("save");
+  save.hidden = !(dirty || saving); save.disabled = saving;
+  save.firstElementChild.className = saving ? "mdi mdi-loading spin" : "mdi mdi-content-save-outline";
+  save.lastElementChild.textContent = saving ? "Applying…" : "Save and apply";
+  $("reload").disabled = !dirty;
+  for (const tab of $("screen-tabs").children) {
+    const edited = !yamlMode && config?.nspanels && JSON.stringify(config.nspanels[tab.dataset.panel]) !== savedPanel(tab.dataset.panel);
+    tab.querySelector(".edited").hidden = !edited;
+  }
+}
 // The preview pane redraws shortly after any edit or selection change; only the newest request is shown.
 let previewTimer, previewSeq = 0;
 function schedulePreview(delay = 600) { clearTimeout(previewTimer); previewTimer = setTimeout(() => refreshPreview(), delay); }
@@ -268,16 +312,17 @@ function cardEditor(view, panel) {
   view.append(box);
 }
 function saverEditor(view, panel) {
-  const screen = element("article", undefined, "card"); panel.screensaver ||= {};
+  const screen = element("article", undefined, "card"), saver = panel.screensaver ?? {};
+  if (!panel.screensaver) attachOnEdit.push([panel, "screensaver", saver]);
   screen.append(element("h3", "Screensaver"));
   const fields = element("div", undefined, "fields");
-  field(fields, panel.screensaver, "type", "Screensaver style", ["screensaver", "screensaver2", "screensaver3"]);
+  field(fields, saver, "type", "Screensaver style", ["screensaver", "screensaver2", "screensaver3"]);
   screen.append(fields);
   // What the panel does when it has been idle: show the screensaver, or go back to a chosen card.
   const idle = element("fieldset", undefined, "idle"); idle.append(element("legend", "When the panel is idle"));
   const off = element("label", "No screensaver: return to the default card instead", "check"), offBox = element("input");
-  offBox.type = "checkbox"; offBox.checked = panel.screensaver.disable === true;
-  offBox.onchange = () => { setOrDelete(panel.screensaver, "disable", offBox.checked ? true : ""); render(); };
+  offBox.type = "checkbox"; offBox.checked = saver.disable === true;
+  offBox.onchange = () => { setOrDelete(saver, "disable", offBox.checked ? true : ""); render(); };
   off.prepend(offBox); idle.append(off);
   const seconds = element("label", "Idle time before this happens (seconds, 0 = never)"), secondsInput = element("input");
   secondsInput.type = "number"; secondsInput.min = "0"; secondsInput.step = "1"; secondsInput.value = panel.sleepTimeout ?? "";
@@ -288,8 +333,8 @@ function saverEditor(view, panel) {
   home.append(cardLinkSelect(panel, null, panel.defaultCard, "Default card", value => { setOrDelete(panel, "defaultCard", value); render(); }));
   idle.append(home);
   idle.append(element("p", offBox.checked ? "After the idle time the panel dims and returns to the default card. Touching it wakes it." : "After the idle time the panel dims and shows the screensaver. The default card is where tapping the screensaver leads.", "hint"));
-  screen.append(idle); entities(screen, panel.screensaver, "Weather and status entities");
-  advanced(screen, panel.screensaver, "Advanced (all screensaver options as JSON)"); view.append(screen);
+  screen.append(idle); entities(screen, saver, "Weather and status entities");
+  advanced(screen, saver, "Advanced (all screensaver options as JSON)"); view.append(screen);
 }
 const BUTTON_MODES = [["relay", "Toggles its own relay"], ["actions", "Runs Home Assistant actions"], ["off", "Does nothing"]];
 const GESTURE_LABELS = {single: "Single press", double: "Double press", triple: "Triple press", hold: "Hold"};
@@ -342,36 +387,134 @@ function buttonsEditor(view, panel) {
   }
   view.append(details);
 }
-function renderPanel(view, panel) {
-  const heading = element("div", undefined, "panel-header");
-  heading.append(editableTitle(selected, selected, "Rename panel", value => {
-    if (value === selected) { render(); return; }
+// The screen's settings (name, model, time and language, buttons, connection) live in a side sheet.
+const MODEL_LABELS = {"eu": "NSPanel EU", "us-p": "NSPanel US portrait", "us-l": "NSPanel US landscape", "custom": "Own firmware"};
+function modelIcon(panel) { return EditorModel.isCustomModel(panel) ? "monitor" : panel?.model === "us-p" ? "cellphone" : "tablet"; }
+function panelState(name) {
+  if (!panelStatus) return null;  // unknown: the backend is not running yet
+  const entry = panelStatus[name];
+  return entry && entry.heardSecondsAgo !== null ? {online: true, ...entry} : {online: false, ...(entry || {})};
+}
+function ago(seconds) {
+  if (seconds < 90) return "just now";
+  if (seconds < 5400) return `${Math.round(seconds / 60)} min ago`;
+  if (seconds < 129600) return `${Math.round(seconds / 3600)} h ago`;
+  return `${Math.round(seconds / 86400)} days ago`;
+}
+function section(parent, title) { const box = element("section"); if (title) box.append(element("h3", title)); parent.append(box); return box; }
+const openSections = new Set();
+function folded(parent, title, key) {
+  const details = element("details", undefined, "exp"); details.open = openSections.has(key);
+  details.ontoggle = () => { if (details.open) openSections.add(key); else openSections.delete(key); };
+  details.append(element("summary", title)); parent.append(details); return details;
+}
+function renderSettings() {
+  const body = $("settings-body"), panel = config?.nspanels?.[selected];
+  body.replaceChildren();
+  if (!panel) return;
+  $("settings-title").textContent = `${selected} settings`;
+  const about = section(body, "Device"), facts = element("dl", undefined, "facts"), state = panelState(selected), device = state?.device;
+  const fact = (term, value) => { facts.append(element("dt", term), element("dd", value)); };
+  fact("Model", MODEL_LABELS[panel.model] || panel.model || "NSPanel US portrait");
+  if (device) {
+    fact("Device", [device.device, device.firmware].filter(Boolean).join(" "));
+    if (device.screen) fact("Screen", device.screen.replace("x", " × "));
+    if (device.board) fact("Board", device.board);
+    if (device.caps?.length) fact("Can do", device.caps.join(", "));
+  }
+  fact("Last heard", !state ? "unknown (the add-on is still starting)" : state.online ? ago(state.heardSecondsAgo) : "not since the add-on started");
+  about.append(facts);
+  const general = section(body, "Screen");
+  const name = element("label", "Screen name"), nameInput = element("input");
+  nameInput.value = selected; nameInput.autocomplete = "off"; nameInput.spellcheck = false;
+  nameInput.onchange = () => {
+    const value = nameInput.value.trim();
+    if (value === selected) return;
     const problem = EditorModel.validPanelName(value, config.nspanels);
-    if (problem) throw new Error(problem);
+    if (problem) { nameInput.setAttribute("aria-invalid", "true"); message(problem, true); return; }
     const topicsChanged = EditorModel.renamePanel(config, selected, value); selected = value; changed(); render();
-    if (topicsChanged) message(`Renamed. The MQTT topics now use "${value}" (tele/${value}/RESULT, cmnd/${value}/CustomSend): update the panel device to match, or set custom topics under Advanced panel settings.`);
-  }));
-  heading.append(iconButton("trash-can-outline", "Delete panel", () => {
-    if (confirm(`Remove ${selected} from the draft?`)) { delete config.nspanels[selected]; changed(); render(); }
-  }, "danger"));
-  view.append(heading);
-  const details = element("details", undefined, "panel-advanced");
-  details.append(element("summary", "Advanced panel settings"));
+    if (topicsChanged) message(`Renamed. The MQTT topics now use "${value}" (tele/${value}/RESULT, cmnd/${value}/CustomSend): update the panel device to match, or set custom topics under Connection.`);
+  };
+  name.append(nameInput); general.append(name);
   const fields = element("div", undefined, "fields");
-  for (const [key, title] of [["panelRecvTopic", "Receive topic"], ["panelSendTopic", "Send topic"], ["locale", "Locale"], ["timeZone", "Time zone"], ["timeFormat", "Time format"], ["dateFormat", "Date format"]]) field(fields, panel, key, title);
-  // model custom: a panel running its own firmware. It has no Nextion TFT updates and no Tasmota buttons,
-  // so those settings are hidden (in place: re-rendering would close this section).
-  field(fields, panel, "model", "Panel model", EditorModel.PANEL_MODELS, () => showModelFields());
-  field(fields, panel, "updateMode", "TFT firmware updates", ["auto-notify", "manual", "auto"]);
-  const updateField = fields.lastElementChild;
-  details.append(fields); advanced(details, panel, "All panel options (JSON)"); view.append(details);
-  buttonsEditor(view, panel);
-  const buttonsSection = view.lastElementChild;
-  const showModelFields = () => { updateField.hidden = buttonsSection.hidden = EditorModel.isCustomModel(panel); };
-  showModelFields();
+  field(fields, panel, "model", "Panel model", EditorModel.PANEL_MODELS, () => render());
+  if (!EditorModel.isCustomModel(panel)) field(fields, panel, "updateMode", "TFT firmware updates", ["auto-notify", "manual", "auto"]);
+  general.append(fields);
+  const time = section(body, "Time and language"), timeFields = element("div", undefined, "fields");
+  for (const [key, title] of [["locale", "Locale"], ["timeZone", "Time zone"], ["timeFormat", "Time format"], ["dateFormat", "Date format"]]) field(timeFields, panel, key, title);
+  time.append(timeFields);
+  if (!EditorModel.isCustomModel(panel)) buttonsEditor(section(body), panel);
+  const more = section(body);
+  const connection = folded(more, "Connection", "connection"), topics = element("div", undefined, "fields");
+  for (const [key, title] of [["panelRecvTopic", "Receive topic"], ["panelSendTopic", "Send topic"]]) field(topics, panel, key, title);
+  connection.append(topics);
+  advanced(more, panel, "All screen options (JSON)");
+  const remove = section(body);
+  remove.append(action("Remove screen", () => {
+    if (!confirm(`Remove ${selected} from the draft? It is gone once you save.`)) return;
+    delete config.nspanels[selected]; selected = undefined; $("settings-sheet").close(); changed(); render();
+  }, "btn danger"));
+}
+function openSettings() { renderSettings(); if (!$("settings-sheet").open) $("settings-sheet").showModal(); }
+$("settings-close").onclick = () => $("settings-sheet").close();
+$("settings-sheet").addEventListener("click", event => { if (event.target === $("settings-sheet")) $("settings-sheet").close(); });
 
+function renderTabs(names) {
+  const tabs = $("screen-tabs"); tabs.replaceChildren();
+  for (const name of names) {
+    const panel = config.nspanels[name], tab = element("button", undefined, "tab"), state = panelState(name);
+    tab.type = "button"; tab.dataset.panel = name; tab.id = `screen-tab-${names.indexOf(name)}`;
+    tab.setAttribute("role", "tab"); tab.setAttribute("aria-selected", String(name === selected)); tab.tabIndex = name === selected ? 0 : -1;
+    const icon = mdi(modelIcon(panel));
+    tab.append(icon, element("span", name));
+    if (state && !state.online) {
+      const off = element("span", undefined, "off"); off.title = "Not heard from since the add-on started"; tab.append(off);
+      tab.setAttribute("aria-description", "not heard from since the add-on started");
+    }
+    const edited = element("span", undefined, "edited"); edited.title = "Unsaved changes"; edited.hidden = true; tab.append(edited);
+    tab.onclick = () => selectPanel(name);
+    tabs.append(tab);
+  }
+}
+// Arrow keys move between screen tabs, as in any tab list.
+$("screen-tabs").addEventListener("keydown", event => {
+  const tabs = [...$("screen-tabs").children], at = tabs.indexOf(document.activeElement);
+  if (at < 0 || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const next = {ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1}[event.key];
+  const target = tabs[(next + tabs.length) % tabs.length];
+  event.preventDefault(); selectPanel(target.dataset.panel); $("screen-tabs").querySelector("[aria-selected=true]")?.focus();
+});
+function firstPage(panel) {
+  const cards = EditorModel.cardList(panel), first = cards.find(entry => entry.key === "cards") || cards[0];
+  return first ? {key: first.key, index: first.index} : "saver";
+}
+function selectPanel(name) {
+  if (yamlMode) return;
+  selected = name; selectedCard = firstPage(config.nspanels[name]); render();
+}
+function renderScreenbar(panel) {
+  const bar = $("screenbar"); bar.replaceChildren();
+  if (!panel) return;
+  const state = panelState(selected), device = state?.device;
+  bar.append(element("strong", selected), element("span", device ? [device.device, device.firmware].filter(Boolean).join(" ") : MODEL_LABELS[panel.model] || panel.model || "NSPanel"));
+  if (device?.screen) bar.append(element("span", device.screen.replace("x", " × ")));
+  if (state) {
+    const pill = element("span", undefined, "pill"), dot = element("span", undefined, state.online ? "dot" : "dot off");
+    pill.append(dot, state.online ? `Connected, heard ${ago(state.heardSecondsAgo)}` : "Not heard from since the add-on started");
+    bar.append(pill);
+  }
+  bar.append(element("span", undefined, "grow"));
+  const show = element("button", undefined, "btn show-narrow"); show.type = "button";
+  show.append(mdi("eye-outline"), "Preview");
+  show.onclick = () => { $("preview-pane").classList.toggle("sheeted"); refreshPreview(); };
+  const settings = element("button", undefined, "btn"); settings.type = "button";
+  settings.append(mdi("cog-outline"), "Screen settings");
+  settings.onclick = openSettings;
+  bar.append(show, settings);
+}
+function renderPanel(view, panel) {
   const cards = EditorModel.cardList(panel), strip = element("div", undefined, "strip");
-  if (selectedCard !== "saver" && !(panel[selectedCard?.key] || [])[selectedCard?.index]) selectedCard = cards.length ? {key: cards[0].key, index: cards[0].index} : "saver";
+  if (selectedCard !== "saver" && !(panel[selectedCard?.key] || [])[selectedCard?.index]) selectedCard = firstPage(panel);
   for (const entry of cards) strip.append(cardTab(panel, entry));
   strip.append(iconButton("plus", "Add card", async () => {
     const type = await CardGallery.choose(null, panel);
@@ -380,73 +523,151 @@ function renderPanel(view, panel) {
   }, "add"));
   const saver = action("Screensaver", () => { selectedCard = "saver"; render(); }, "tab saver-tab");
   saver.setAttribute("aria-pressed", String(selectedCard === "saver")); strip.append(saver);
-  view.append(strip);
+  $("screenbar").append(strip);
+  if (!cards.length && selectedCard === "saver") {
+    const empty = element("div", undefined, "card empty"), icon = mdi("view-carousel-outline");
+    empty.append(icon, element("b", "No pages yet"), element("p", "Press + above to add the first page this screen shows."));
+    view.append(empty);
+  }
   if (selectedCard === "saver") saverEditor(view, panel);
   else cardEditor(view, panel);
-  if (!cards.length && selectedCard === "saver") view.append(element("p", "No cards yet. Press + to add one."));
 }
 function render() {
   schedulePreview(200);
-  const view = $("visual"), picker = $("panel-select"); view.replaceChildren(); picker.replaceChildren();
+  attachOnEdit = [];
+  const view = $("visual"); view.replaceChildren();
   if (!config || !config.nspanels || Array.isArray(config.nspanels) || typeof config.nspanels !== "object") {
-    view.append(element("p", "Use the YAML editor or import a configuration to get started.")); return;
+    $("screen-tabs").replaceChildren(); renderScreenbar(null);
+    view.append(element("p", "Use the YAML editor or import a configuration to get started.")); updateStatus(); return;
   }
   const names = Object.keys(config.nspanels);
-  if (!Object.hasOwn(config.nspanels, selected)) selected = names[0];
-  for (const name of names) { const option = element("option", name); option.value = name; picker.append(option); }
-  picker.value = selected || "";
-  if (!selected) { view.append(element("h2", "A home for every panel"), element("p", "Add a panel or import your existing configuration.")); return; }
+  if (!Object.hasOwn(config.nspanels, selected)) { selected = names[0]; selectedCard = selected ? firstPage(config.nspanels[selected]) : "saver"; }
+  renderTabs(names);
   const panel = config.nspanels[selected];
-  if (!panel || typeof panel !== "object" || Array.isArray(panel)) { view.append(element("p", "Invalid panel. Fix it in the YAML editor.")); return; }
+  renderScreenbar(panel && typeof panel === "object" && !Array.isArray(panel) ? panel : null);
+  $("visual-wrap").classList.toggle("portrait-screen", panel?.model === "us-p" || (!panel?.model && !EditorModel.isCustomModel(panel)));
+  if (!selected) {
+    const empty = element("div", undefined, "card empty"), icon = mdi("monitor-dashboard");
+    empty.append(icon, element("b", "No screens yet"), element("p", "Add a screen with + in the toolbar, or import your existing configuration from the ⋮ menu."));
+    view.append(empty); updateStatus(); return;
+  }
+  if (!panel || typeof panel !== "object" || Array.isArray(panel)) { view.append(element("p", "Invalid screen. Fix it in the YAML editor.")); updateStatus(); return; }
   renderPanel(view, panel);
+  if ($("settings-sheet").open) renderSettings();
+  updateStatus();
 }
-async function draftYaml() { return yamlMode ? $("yaml").value : (await api("serialize", {config})).yaml; }
+// The YAML of the draft. Unchanged, it is the file exactly as it was loaded.
+async function draftYaml() {
+  if (yamlMode) return $("yaml").value;
+  if (draftJson() === saved.json) return saved.yaml;
+  return (await api("serialize", {config})).yaml;
+}
 function showTab(name) {
-  $("visual-wrap").hidden = name !== "visual"; $("yaml-view").hidden = name !== "yaml";
-  $("visual-tab").setAttribute("aria-pressed", String(name === "visual")); $("yaml-tab").setAttribute("aria-pressed", String(name === "yaml"));
+  $("visual-wrap").hidden = name !== "visual"; $("screenbar").hidden = name !== "visual"; $("yaml-view").hidden = name !== "yaml";
+  $("yaml-tab").disabled = name === "yaml";
 }
 async function visualMode() {
   if (yamlMode) config = (await api("parse", {yaml: $("yaml").value})).config;
   yamlMode = false; showTab("visual"); render();
 }
+async function loadStatus() {
+  try { panelStatus = (await api("status")).panels || {}; } catch (error) { panelStatus = null; }
+}
 async function load() {
-  const data = await api("config"); revision = data.revision; cardTypes = data.cardTypes;
+  updateStatus("loading");
+  const [data] = await Promise.all([api("config"), loadStatus()]);
+  revision = data.revision; cardTypes = data.cardTypes;
+  saved = {yaml: data.yaml, json: ""};
   $("yaml").value = data.yaml; yamlMode = true;
-  try { await visualMode(); } catch (error) {
-    showTab("yaml");
+  try {
+    config = (await api("parse", {yaml: data.yaml})).config; saved.json = draftJson();
+    selected = undefined; await visualMode();
+  } catch (error) {
+    showTab("yaml"); updateStatus();
     message(`Configuration needs repair: ${error.message}`, true); return;
   }
-  dirty = false; $("dirty").textContent = ""; message("Configuration loaded. Changes stay in your draft until saved.");
 }
-function bind(id, fn) { $(id).onclick = async () => { try { await fn(); } catch (error) { message(error.message, true); } }; }
+// Panel status changes slowly: refresh it every minute while the editor is open.
+setInterval(async () => { if (document.hidden || yamlMode || !config) return; await loadStatus(); if (!yamlMode) { renderTabs(Object.keys(config.nspanels || {})); renderScreenbarOnly(); updateStatus(); } }, 60000);
+function renderScreenbarOnly() {
+  const strip = $("screenbar").querySelector(".strip"), panel = config?.nspanels?.[selected];
+  renderScreenbar(panel); if (strip) $("screenbar").append(strip);
+}
+function bind(id, fn) { $(id).onclick = async () => { closeMenu(); try { await fn(); } catch (error) { message(error.message, true); } }; }
 bind("visual-tab", visualMode);
 bind("yaml-tab", async () => {
-  $("yaml").value = await draftYaml(); yamlMode = true; showTab("yaml");
+  $("yaml").value = await draftYaml(); yamlMode = true; showTab("yaml"); updateStatus();
 });
-$("yaml").oninput = changed;
-bind("reload", async () => { if (!dirty || confirm("Discard unsaved changes and reload?")) await load(); });
-bind("save", async () => {
-  $("save").disabled = true;
+$("yaml").oninput = () => updateStatus();
+bind("reload", async () => { if (!dirty || confirm("Discard all unsaved changes?")) { await load(); toast("Changes discarded."); } });
+// The line a YAML error points at, selected in the YAML editor.
+function showErrorLine(text) {
+  const match = /line (\d+)/i.exec(text);
+  if (!match || !yamlMode) return;
+  const lines = $("yaml").value.split("\n"), line = Math.min(Number(match[1]), lines.length) - 1;
+  const start = lines.slice(0, line).join("\n").length + (line ? 1 : 0);
+  $("yaml").focus(); $("yaml").setSelectionRange(start, start + lines[line].length);
+}
+async function save() {
+  if (saving) return;
+  saving = true; updateStatus();
   try {
-    const data = await api("config", {yaml: await draftYaml(), revision}); revision = data.revision;
-    dirty = false; $("dirty").textContent = ""; message("Saved. The panel backend will reload. Previous configuration: panels.yaml.bak.");
-  } finally { $("save").disabled = false; }
-});
+    const yaml = await draftYaml();
+    const data = await api("config", {yaml, revision}); revision = data.revision;
+    saved = {yaml, json: yamlMode ? "" : draftJson()};
+    if (yamlMode) { try { saved.json = JSON.stringify((await api("parse", {yaml})).config); } catch (error) { /* stays YAML only */ } }
+    saving = false; updateStatus();
+    toast("Saved. The panel backend will reload. Previous configuration: panels.yaml.bak.");
+  } catch (error) {
+    saving = false; updateStatus("bad"); $("save").hidden = false;
+    toast(`Not saved: ${error.message}`, {error: true}); showErrorLine(error.message);
+  }
+}
+$("save").onclick = save;
 bind("export", async () => {
   const url = URL.createObjectURL(new Blob([await draftYaml()], {type: "text/yaml"}));
   const link = element("a"); link.href = url; link.download = "panels.yaml"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-$("panel-select").onchange = () => { selected = $("panel-select").value; selectedCard = "saver"; render(); };
-bind("add-panel", async () => {
-  await visualMode(); $("new-panel-form").hidden = false; $("new-panel-name").value = ""; $("new-panel-name").focus();
+// The ⋮ menu.
+function closeMenu() { $("menu").classList.remove("open"); $("menu-button").setAttribute("aria-expanded", "false"); }
+$("menu-button").onclick = event => {
+  event.stopPropagation();
+  const open = !$("menu").classList.contains("open");
+  $("menu").classList.toggle("open", open); $("menu-button").setAttribute("aria-expanded", String(open));
+  if (open) $("menu-list").querySelector("button:not(:disabled)")?.focus();
+};
+document.addEventListener("click", event => { if (!$("menu").contains(event.target)) closeMenu(); });
+$("menu-list").addEventListener("keydown", event => {
+  const items = [...$("menu-list").querySelectorAll("button:not(:disabled)")], at = items.indexOf(document.activeElement);
+  if (event.key === "Escape") { closeMenu(); $("menu-button").focus(); event.preventDefault(); }
+  else if (event.key === "ArrowDown" || event.key === "ArrowUp") { items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus(); event.preventDefault(); }
 });
-bind("new-panel-cancel", () => { $("new-panel-form").hidden = true; });
+// Keyboard shortcuts (also listed in the ⋮ menu).
+const SHORTCUTS = [["Ctrl S", "Save and apply"], ["← →", "Next or previous screen tab, when a tab has focus"], ["Esc", "Close a dialog, menu or the preview"]];
+bind("shortcuts-open", () => {
+  const list = $("shortcut-list"); list.replaceChildren();
+  for (const [keys, what] of SHORTCUTS) { const dt = element("dt", what), dd = element("dd"); dd.append(element("kbd", keys)); list.append(dt, dd); }
+  $("shortcuts-dialog").showModal();
+});
+$("shortcuts-close").onclick = () => $("shortcuts-dialog").close();
+document.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); if (dirty) save(); }
+  else if (event.key === "Escape" && $("preview-pane").classList.contains("sheeted")) $("preview-pane").classList.remove("sheeted");
+});
+// Add a screen.
+for (const [value, text] of EditorModel.PANEL_MODELS) { const option = element("option", text); option.value = value; $("new-panel-model").append(option); }
+bind("add-panel", async () => {
+  await visualMode(); $("new-panel-name").value = ""; $("new-panel-error").textContent = ""; $("new-panel-model").value = "us-p";
+  $("new-panel-dialog").showModal(); $("new-panel-name").focus();
+});
+$("new-panel-cancel").onclick = () => $("new-panel-dialog").close();
 $("new-panel-form").onsubmit = event => {
   event.preventDefault();
   const name = $("new-panel-name").value.trim(), problem = EditorModel.validPanelName(name, config?.nspanels);
-  if (problem) { message(problem, true); return; }
-  (config.nspanels ||= {})[name] = EditorModel.newPanel(name);
-  selected = name; selectedCard = "saver"; $("new-panel-form").hidden = true; changed(); render();
+  if (problem) { $("new-panel-error").textContent = problem; return; }
+  const panel = EditorModel.newPanel(name); panel.model = $("new-panel-model").value;
+  (config.nspanels ||= {})[name] = panel;
+  selected = name; selectedCard = "saver"; $("new-panel-dialog").close(); changed(); render();
 };
 function clearPreview() { preview = null; $("import-result").textContent = ""; $("import-merge").hidden = true; $("import-replace").hidden = true; }
 bind("import-open", () => { clearPreview(); $("import-dialog").showModal(); });
@@ -477,7 +698,7 @@ async function applyImport(merge) {
   config = next; $("yaml").value = (await api("serialize", {config})).yaml; yamlMode = true;
   // Keep migration errors editable without requiring the visual form to understand invalid values.
   showTab("yaml");
-  changed(); $("import-dialog").close(); message("Import added to draft. Review YAML and migration warnings before saving.");
+  updateStatus(); $("import-dialog").close(); message("Import added to draft. Review YAML and migration warnings before saving.");
 }
 for (const [id, merge] of [["import-merge", true], ["import-replace", false]]) {
   bind(id, async () => {
@@ -485,5 +706,6 @@ for (const [id, merge] of [["import-merge", true], ["import-replace", false]]) {
     catch (error) { $("import-result").textContent = error.message; }
   });
 }
+$("toast-close").onclick = hideToast;
 window.addEventListener("beforeunload", event => { if (dirty) { event.preventDefault(); event.returnValue = ""; } });
-load().catch(error => message(error.message, true));
+load().catch(error => { updateStatus("bad"); message(error.message, true); });

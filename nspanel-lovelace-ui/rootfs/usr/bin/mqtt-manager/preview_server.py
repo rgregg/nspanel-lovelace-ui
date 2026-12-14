@@ -44,7 +44,13 @@ def _default_thumbnails():
     return preview.render_thumbnails()
 
 
-def make_server(port, token, render=_default_render, entities=_default_entities, thumbnails=_default_thumbnails):
+def _default_status():
+    import device
+    return device.status()
+
+
+def make_server(port, token, render=_default_render, entities=_default_entities, thumbnails=_default_thumbnails,
+                status=_default_status):
     entity_cache = {"at": 0.0, "value": []}
     entity_lock = threading.Lock()
     thumbnail_cache = {}
@@ -74,7 +80,7 @@ def make_server(port, token, render=_default_render, entities=_default_entities,
             if not hmac.compare_digest(supplied.encode(), token.encode()):
                 self.reply(403, {"error": "Forbidden"})
                 return
-            if self.path not in ("/render", "/entities", "/thumbnails"):
+            if self.path not in ("/render", "/entities", "/thumbnails", "/status"):
                 self.reply(404, {"error": "Not found"})
                 return
             try:
@@ -99,6 +105,13 @@ def make_server(port, token, render=_default_render, entities=_default_entities,
                 except Exception:
                     logging.exception("Thumbnails failed")
                     self.reply(500, {"error": "Could not render card thumbnails."})
+                return
+            if self.path == "/status":
+                try:
+                    self.reply(200, {"panels": status()})
+                except Exception:
+                    logging.exception("Panel status failed")
+                    self.reply(500, {"error": "Could not read panel status."})
                 return
             if self.path == "/entities":
                 try:

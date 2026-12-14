@@ -295,6 +295,7 @@ class LovelaceUIPanel:
 
     def customrecv_event_callback(self, msg):
         logging.debug("Recv Message from NsPanel (%s): %s", self.name, msg)
+        device.heard(self.name)
         msg = msg.split(",")
         if len(msg) < 2:
             logging.error("Malformed panel message on '%s': %s", self.name, msg)

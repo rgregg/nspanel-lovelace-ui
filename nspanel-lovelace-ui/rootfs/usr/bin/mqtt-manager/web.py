@@ -227,6 +227,12 @@ def handler_for(store, allowed_peer="172.30.32.2", credentials=None):
             if path == "/api/icons":
                 self.respond(200, {"icons": icon_names()})
                 return
+            if path == "/api/status":
+                try:
+                    self.respond(200, forward_backend("/status", {}))
+                except PreviewUnavailable as exc:
+                    self.respond(exc.status, {"error": str(exc)})
+                return
             if path == "/api/thumbnails":
                 try:
                     self.respond(200, forward_backend("/thumbnails", {}))
@@ -247,7 +253,9 @@ def handler_for(store, allowed_peer="172.30.32.2", credentials=None):
                       "/layouts/eu.json": ("layouts/eu.json", "application/json; charset=utf-8"),
                       "/layouts/us-l.json": ("layouts/us-l.json", "application/json; charset=utf-8"),
                       "/layouts/us-p.json": ("layouts/us-p.json", "application/json; charset=utf-8"),
-                      "/fonts/materialdesignicons-webfont.woff2": ("fonts/materialdesignicons-webfont.woff2", "font/woff2")}
+                      "/fonts/materialdesignicons-webfont.woff2": ("fonts/materialdesignicons-webfont.woff2", "font/woff2"),
+                      "/fonts/roboto-400.woff2": ("fonts/roboto-400.woff2", "font/woff2"),
+                      "/fonts/roboto-500.woff2": ("fonts/roboto-500.woff2", "font/woff2")}
             if path not in assets:
                 self.respond(404, {"error": "Not found"})
                 return

@@ -1,3 +1,10 @@
+## 4.8.13-rg.7
+
+- Web editor, new look (step 1 of 5): styled like Home Assistant (Roboto, bundled with the add-on, and Home Assistant's colours, light and dark). Screens are tabs in the toolbar, with a dot on a screen not heard from since the add-on started (new `/api/status`) and on a screen with unsaved edits. The editor opens on the first page of the first screen, and on the first page of a screen you switch to.
+- Save states: the toolbar says "All changes applied" or "Unsaved changes", and a floating **Save and apply** button appears only when something changed (Ctrl+S also saves). Undoing an edit by hand clears it again. Errors stay on screen; a YAML error selects its line.
+- Saving without changes writes `panels.yaml` back exactly as it was loaded, comments and formatting included. Opening a page no longer adds an empty `screensaver:` section to the draft.
+- Screen settings (name, model, time and language, physical buttons, connection, all options as JSON, remove) moved to a side sheet; Discard, Edit all as YAML, Import, Export and keyboard shortcuts moved to the ⋮ menu. A new screen gets its model when it is added. On narrow windows the preview opens as a bottom sheet.
+
 ## 4.8.13-rg.6
 
 - Web editor preview: `cardData` cards showed nothing (the card only sends changes and throttles resends, so the preview's second pass got no commands, and a deferred resend then failed in the log). The preview now starts each card like a page switch.
