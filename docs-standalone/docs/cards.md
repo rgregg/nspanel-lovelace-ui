@@ -159,6 +159,10 @@ add-on skips it. The page is a header strip (title, page dots, a problem badge, 
 draws. Nothing on it is touchable but the badge (opens the card holding the problems list) and the swipe
 between cards.
 
+For a screen that should always show its data pages, set the panel's `screensaver: {disable: true}` and
+`sleepTimeout: 0`. `sleepTimeout: 0` alone keeps the screensaver clock: every panel starts on its screensaver
+unless it is disabled.
+
 ```yaml
 - type: cardData
   title: Servers
