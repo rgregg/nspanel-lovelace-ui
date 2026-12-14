@@ -493,8 +493,11 @@ def list_entities(timeout=5.0):
                 continue
             attributes = state.get("attributes") if isinstance(state.get("attributes"), dict) else {}
             name = attributes.get("friendly_name")
+            text = lambda value: value if isinstance(value, str) else ""
+            # State, unit and icon: the editor's entity rows show them as Home Assistant does.
             found.append({"entity_id": entity_id, "name": name if isinstance(name, str) and name else entity_id,
-                          "domain": entity_id.split(".", 1)[0]})
+                          "domain": entity_id.split(".", 1)[0], "state": text(state.get("state")),
+                          "unit": text(attributes.get("unit_of_measurement")), "icon": text(attributes.get("icon"))})
         return sorted(found, key=lambda entity: entity["entity_id"])
     finally:
         with request_lock:

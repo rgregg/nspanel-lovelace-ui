@@ -207,15 +207,35 @@ function cardLinkSelect(panel, card, value, title, onChange) {
   return select;
 }
 const pendingLinks = new WeakSet();  // rows added with "Go to card" that have no target yet
-// Drag handle plus up/down buttons for one entity row. Only the handle is draggable, so text in the fields stays selectable.
-function reorderControls(row, list, index, onMove) {
-  const box = element("div", undefined, "reorder");
-  const handle = element("span", undefined, "drag-handle mdi mdi-drag");
-  handle.title = "Drag to reorder"; handle.setAttribute("aria-hidden", "true"); handle.draggable = true;
-  const up = iconButton("chevron-up", "Move entity up", () => onMove(index, index - 1));
-  const down = iconButton("chevron-down", "Move entity down", () => onMove(index, index + 1));
-  up.disabled = index === 0; down.disabled = index === list.length - 1;
-  box.append(handle, up, down);
+// Entity rows, as in Home Assistant: a state badge, the name, the entity id and its state. A row opens in
+// place to edit the entity, name, icon, colour and every other option (JSON); its handle drags it.
+const openRows = new WeakSet();  // entity rows shown open (kept across redraws)
+let entityInfo = new Map();      // entity_id -> {name, state, unit, icon, domain}, from Home Assistant
+let entitiesLoaded = false;
+async function loadEntityInfo() {
+  const list = await EntityPicker.loadEntities(false);
+  entityInfo = new Map(list.map(e => [e.entity_id, e])); entitiesLoaded = list.length > 0;
+}
+var DOMAIN_ICONS = {light: "lightbulb", switch: "toggle-switch-variant", sensor: "eye", binary_sensor: "checkbox-blank-circle-outline", climate: "thermostat",
+  cover: "window-shutter", fan: "fan", lock: "lock", media_player: "cast", scene: "palette", script: "script-text-outline", automation: "robot",
+  input_boolean: "toggle-switch-outline", input_number: "ray-vertex", input_select: "format-list-bulleted", button: "gesture-tap-button",
+  input_button: "gesture-tap-button", person: "account", sun: "white-balance-sunny", weather: "weather-partly-cloudy", vacuum: "robot-vacuum",
+  alarm_control_panel: "shield-home", camera: "video", timer: "timer-outline", number: "ray-vertex", select: "format-list-bulleted", update: "package-up"};
+const ON_STATES = new Set(["on", "open", "home", "playing", "unlocked", "heat", "cool", "heat_cool", "auto", "armed_home", "armed_away", "cleaning"]);
+// Values that are not Home Assistant entities: links to other pages, empty slots, text items and templates.
+function specialEntity(id) { return !id || /^(navigate|iText|delete|itext)\b/.test(id) || /[{}:]/.test(id) || !/^[a-z_]+\.[\w-]+$/.test(id); }
+function rowFacts(panel, entity) {
+  const id = entity.entity || "", info = entityInfo.get(id), link = EditorModel.linkKey(id);
+  if (link !== null || pendingLinks.has(entity)) {
+    const target = EditorModel.cardList(panel).find(e => e.card.key === link);
+    return {icon: "arrow-right-bold-box-outline", name: entity.name || (target ? pageTitle(target.card) : "Link"), sub: target ? `Opens ${pageTitle(target.card)}` : link ? `Opens ${link} (not a page of this screen)` : "Choose the page it opens", state: "", link: true};
+  }
+  const named = EditorModel.iconName(entity.icon) || EditorModel.iconName(info?.icon) || DOMAIN_ICONS[id.split(".")[0]] || "help-circle-outline";
+  const missing = entitiesLoaded && id && !specialEntity(id) && !info;
+  return {icon: missing ? "alert-circle-outline" : named, name: entity.name || info?.name || id || "New entity", sub: id || "No entity chosen",
+    state: info ? `${info.state}${info.unit ? ` ${info.unit}` : ""}` : "", on: ON_STATES.has(info?.state), missing};
+}
+function dragRow(row, handle, list, index, onMove) {
   handle.ondragstart = event => {
     event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(index));
     event.dataTransfer.setDragImage(row, 20, 20);
@@ -233,46 +253,97 @@ function reorderControls(row, list, index, onMove) {
     const dragging = document.querySelector(".entity-row.dragging");
     if (!dragging) return;
     event.preventDefault();
-    const after = row.classList.contains("drop-after");
-    onMove(Number(dragging.dataset.dragFrom), EditorModel.dropIndex(Number(dragging.dataset.dragFrom), index, after));
+    onMove(Number(dragging.dataset.dragFrom), EditorModel.dropIndex(Number(dragging.dataset.dragFrom), index, row.classList.contains("drop-after")));
   };
-  return box;
 }
-function entities(parent, card, title = "Entities") {
-  parent.append(element("h3", title));
-  const list = element("div"), panel = config.nspanels[selected]; parent.append(list);
+let searchFor = null;  // the entity list whose inline search is open
+function entities(parent, card, title = "Entities", {slots = true} = {}) {
+  const panel = config.nspanels[selected], list = card.entities || [];
+  const head = element("div", undefined, "section-title"), count = element("span", undefined, "count");
+  head.append(element("h3", title), element("span", undefined, "grow"), count); parent.append(head);
+  const warn = element("div", undefined, "inline-warn"); warn.hidden = true; parent.append(warn);
+  if (slots) NSPreview.slots?.(panel.model, card.type).then(places => {
+    const used = list.filter(e => e.entity !== "delete").length;
+    count.textContent = places ? `${list.length} of ${places} places` : `${list.length} ${list.length === 1 ? "entity" : "entities"}`;
+    if (places && list.length > places) {
+      warn.replaceChildren(mdi("alert-outline"), element("span", `This page has ${places} places on the ${MODEL_LABELS[panel.model] || "panel"} screen: the last ${list.length - places} are not shown.`));
+      warn.hidden = false;
+    }
+    count.dataset.used = used;
+  });
+  const rows = element("div", undefined, "list"); rows.setAttribute("role", "list"); parent.append(rows);
   const moveEntity = (from, to) => { if (EditorModel.moveItem(card.entities, from, to) !== from || from === to) { changed(); render(); } };
-  for (const [index, entity] of (card.entities || []).entries()) {
-    const row = element("div", undefined, "entity-row"), body = element("div", undefined, "entity-body"), main = element("div", undefined, "entity-main");
-    const link = pendingLinks.has(entity) || EditorModel.linkKey(entity.entity) !== null;
-    if (link) {
-      const label = element("label", "Go to card");
-      label.append(cardLinkSelect(panel, card, entity.entity, "Go to card", (value, target) => {
-        if (value) pendingLinks.delete(entity);
-        setOrDelete(entity, "entity", value);
-        if (target && !entity.name) entity.name = target.label;
-        render();
-      }));
-      main.append(label);
-    } else entityField(main, entity, "entity", "Entity", null);
-    field(main, entity, "name", "Display name");
-    const look = element("div", undefined, "entity-look");
-    const iconLabel = element("div", undefined, "icon-label"); iconLabel.append(element("span", "Icon"));
-    iconLabel.append(IconPicker.field({value: entity.icon, label: "Icon", onChange: value => { setOrDelete(entity, "icon", value); render(); }}));
-    const colorLabel = element("div", undefined, "icon-label"); colorLabel.append(element("span", "Color"));
-    colorLabel.append(colorField(entity.color, value => { setOrDelete(entity, "color", value); render(); }));
-    look.append(iconLabel, colorLabel); main.append(look);
-    main.append(iconButton("trash-can-outline", "Remove entity", () => { card.entities.splice(index, 1); changed(); render(); }, "danger"));
-    body.append(main); advanced(body, entity, "Advanced (per-state color, state filters...)");
-    row.append(reorderControls(row, card.entities, index, moveEntity), body);
-    list.append(row);
+  for (const [index, entity] of list.entries()) {
+    const facts = rowFacts(panel, entity), open = openRows.has(entity);
+    const row = element("div", undefined, `entity-row erow${open ? " open" : ""}`); row.setAttribute("role", "listitem");
+    const line = element("div", undefined, "eline"); line.tabIndex = 0; line.setAttribute("role", "button");
+    line.setAttribute("aria-expanded", String(open)); line.setAttribute("aria-label", `${facts.name}, ${facts.sub}${facts.state ? `, ${facts.state}` : ""}. ${open ? "Close" : "Edit"}`);
+    const handle = element("span", undefined, "drag-handle mdi mdi-drag-vertical"); handle.title = "Drag to reorder"; handle.setAttribute("aria-hidden", "true"); handle.draggable = true;
+    const badge = element("span", undefined, `badge${facts.on ? " on" : ""}${facts.missing ? " bad" : ""}${facts.link ? " link" : ""}`); badge.append(mdi(facts.icon));
+    const text = element("div", undefined, "etext"); text.append(element("div", facts.name), element("div", facts.sub, "s"));
+    line.append(handle, badge, text, element("span", facts.state, "estate"), mdi(open ? "chevron-up" : "chevron-down", "chev"));
+    const toggle = () => { if (openRows.has(entity)) openRows.delete(entity); else openRows.add(entity); render(); };
+    line.onclick = event => { if (event.target !== handle) toggle(); };
+    line.onkeydown = event => { if ((event.key === "Enter" || event.key === " ") && event.target === line) { event.preventDefault(); toggle(); } };
+    dragRow(row, handle, card.entities, index, moveEntity);
+    row.append(line);
+    if (facts.missing) row.append(element("p", `${entity.entity} is not in Home Assistant. Check the entity id, or choose another.`, "err row-err"));
+    if (open) {
+      const more = element("div", undefined, "emore");
+      if (facts.link) {
+        const label = element("label", "Opens page");
+        label.append(cardLinkSelect(panel, card, entity.entity, "Opens page", (value, target) => {
+          if (value) pendingLinks.delete(entity);
+          setOrDelete(entity, "entity", value);
+          if (target && !entity.name) entity.name = target.label;
+          render();
+        }));
+        more.append(label);
+      } else entityField(more, entity, "entity", "Entity", EditorModel.domainsFor(card.type));
+      field(more, entity, "name", "Display name");
+      const iconLabel = element("div", undefined, "icon-label"); iconLabel.append(element("span", "Icon"));
+      iconLabel.append(IconPicker.field({value: entity.icon, label: "Icon", onChange: value => { setOrDelete(entity, "icon", value); render(); }}));
+      const colorLabel = element("div", undefined, "icon-label"); colorLabel.append(element("span", "Color"));
+      colorLabel.append(colorField(entity.color, value => { setOrDelete(entity, "color", value); render(); }));
+      more.append(iconLabel, colorLabel);
+      const extra = element("div", undefined, "wide"); advanced(extra, entity, "Advanced (per-state color, state filters...)"); more.append(extra);
+      const actions = element("div", undefined, "actions");
+      const up = iconButton("arrow-up", "Move entity up", () => moveEntity(index, index - 1)), down = iconButton("arrow-down", "Move entity down", () => moveEntity(index, index + 1));
+      up.disabled = index === 0; down.disabled = index === list.length - 1;
+      const remove = action("Remove", () => { card.entities.splice(index, 1); changed(); render(); toast(`${facts.name} removed.`, {actionLabel: "Undo", onAction: undo}); }, "btn danger");
+      remove.setAttribute("aria-label", "Remove entity");
+      actions.append(up, down, remove); more.append(actions); row.append(more);
+    }
+    rows.append(row);
   }
-  const buttons = element("div", undefined, "add-row");
-  buttons.append(iconButton("plus", "Add entity", () => { (card.entities ||= []).push({entity: ""}); changed(); render(); }, "add"),
-    iconButton("arrow-right-bold-box-outline", "Add a link to another card", () => {
-      const entity = {entity: ""}; pendingLinks.add(entity); (card.entities ||= []).push(entity); changed(); render();
-    }, "add"));
-  parent.append(buttons);
+  // Add: an inline search of Home Assistant's entities (Enter adds the highlighted one, and stays open for the next).
+  const adder = element("div", undefined, "adder");
+  if (searchFor === card) {
+    const box = element("div", undefined, "search");
+    let added = false;  // one entity per search box: the redraw that follows makes a fresh one
+    const picker = EntityPicker.create({value: "", domains: EditorModel.domainsFor(card.type), label: "Search entities to add", listOnFocus: false, onChange: value => {
+      if (!value.trim() || added) return;
+      added = true;
+      (card.entities ||= []).push({entity: value.trim()}); changed(); render();
+      const next = document.querySelector(".adder .picker input"); next?.focus();
+    }});
+    const input = picker.querySelector("input");
+    input.addEventListener("keydown", event => { if (event.key === "Escape" && picker.querySelector(".picker-list").hidden) { searchFor = null; render(); } });
+    box.append(mdi("magnify", "search-icon"), picker);
+    const linkInstead = element("button", undefined, "btn"); linkInstead.type = "button"; linkInstead.append(mdi("arrow-right-bold-box-outline"), "Add a link to another page instead");
+    linkInstead.onclick = () => { const entity = {entity: ""}; pendingLinks.add(entity); openRows.add(entity); (card.entities ||= []).push(entity); searchFor = null; changed(); render(); };
+    const done = element("button", "Done", "btn"); done.type = "button"; done.onclick = () => { searchFor = null; render(); };
+    const tools = element("div", undefined, "search-tools"); tools.append(linkInstead, done);
+    adder.append(box, tools);
+    requestAnimationFrame(() => { if (!adder.contains(document.activeElement)) input.focus(); });
+  } else {
+    const add = element("button", undefined, "addline"); add.type = "button";
+    const plus = element("span", undefined, "badge"); plus.append(mdi("plus"));
+    add.append(plus, element("span", "Add entity")); add.setAttribute("aria-label", "Add entity");
+    add.onclick = () => { searchFor = card; render(); };
+    adder.append(add);
+  }
+  parent.append(adder);
 }
 // Page types: their icon in the filmstrip and the page header.
 const TYPE_ICONS = {cardEntities: "format-list-bulleted", cardGrid: "view-grid-outline", cardGrid2: "view-grid-plus-outline", cardThermo: "thermostat",
@@ -351,20 +422,26 @@ function renamePage(head, card) {
   input.onblur = () => finish(true);
   heading.replaceWith(input); input.focus(); input.select();
 }
-// A page as YAML, for options the form does not show; applied to the draft like any edit.
-async function pageYaml(panel, selection) {
-  const card = panel[selection.key][selection.index], dialog = $("page-yaml-dialog"), area = $("page-yaml");
-  area.value = (await api("serialize", {config: card})).yaml; $("page-yaml-error").textContent = "";
-  $("page-yaml-title").textContent = `${pageTitle(card)} as YAML`;
+// A page or a whole screen as YAML, for options the form does not show; applied to the draft as one edit.
+async function objectYaml(title, value, apply) {
+  const dialog = $("page-yaml-dialog"), area = $("page-yaml");
+  area.value = (await api("serialize", {config: value})).yaml; $("page-yaml-error").textContent = "";
+  $("page-yaml-title").textContent = title;
   $("page-yaml-apply").onclick = async () => {
     try {
-      const value = (await api("parse", {yaml: area.value})).config;
-      if (Object.keys(value).some(key => unsafeKeys.has(key))) throw new Error("Reserved property name.");
-      if (typeof value.type !== "string") throw new Error("A page needs a type, such as type: cardEntities.");
-      panel[selection.key][selection.index] = value; dialog.close(); changed(); render();
+      const parsed = (await api("parse", {yaml: area.value})).config;
+      if (Object.keys(parsed).some(key => unsafeKeys.has(key))) throw new Error("Reserved property name.");
+      apply(parsed); dialog.close(); changed(); render();
     } catch (error) { $("page-yaml-error").textContent = error.message; }
   };
   dialog.showModal(); area.focus();
+}
+function pageYaml(panel, selection) {
+  const card = panel[selection.key][selection.index];
+  return objectYaml(`${pageTitle(card)} as YAML`, card, value => {
+    if (typeof value.type !== "string") throw new Error("A page needs a type, such as type: cardEntities.");
+    panel[selection.key][selection.index] = value;
+  });
 }
 function pageMenu(button, panel, selection) {
   const card = panel[selection.key][selection.index], list = panel[selection.key], hidden = selection.key === "hiddenCards";
@@ -432,7 +509,7 @@ function saverEditor(view, panel) {
   home.append(cardLinkSelect(panel, null, panel.defaultCard, "Default card", value => { setOrDelete(panel, "defaultCard", value); render(); }));
   idle.append(home);
   idle.append(element("p", offBox.checked ? "After the idle time the panel dims and returns to the default card. Touching it wakes it." : "After the idle time the panel dims and shows the screensaver. The default card is where tapping the screensaver leads.", "hint"));
-  screen.append(idle); entities(screen, saver, "Weather and status entities");
+  screen.append(idle); entities(screen, saver, "Weather and status entities", {slots: false});
   advanced(screen, saver, "Advanced (all screensaver options as JSON)"); view.append(screen);
 }
 const BUTTON_MODES = [["relay", "Toggles its own relay"], ["actions", "Runs Home Assistant actions"], ["off", "Does nothing"]];
@@ -523,6 +600,16 @@ function renderSettings() {
   }
   fact("Last heard", !state ? "unknown (the add-on is still starting)" : state.online ? ago(state.heardSecondsAgo) : "not since the add-on started");
   about.append(facts);
+  if (device?.caps?.length) {
+    const chips = element("div", undefined, "chips caps"); chips.setAttribute("aria-label", "What the device says it can do");
+    for (const cap of device.caps) { const chip = element("span", undefined, "pill"); chip.append(mdi("check"), cap); chips.append(chip); }
+    about.append(chips);
+  }
+  if (lastPreview?.panel === selected && lastPreview.access?.screenshot) {
+    const compare = element("button", undefined, "btn outlined"); compare.type = "button"; compare.append(mdi("compare"), "Compare with live screen");
+    compare.onclick = () => { $("settings-sheet").close(); const view = document.querySelector("#preview-pane nspanel-screen-preview"); $("preview-pane").classList.add("sheeted"); view?.compare(); view?.scrollIntoView({block: "nearest"}); };
+    about.append(compare);
+  }
   const general = section(body, "Screen");
   const name = element("label", "Screen name"), nameInput = element("input");
   nameInput.value = selected; nameInput.autocomplete = "off"; nameInput.spellcheck = false;
@@ -547,6 +634,9 @@ function renderSettings() {
   const connection = folded(more, "Connection", "connection"), topics = element("div", undefined, "fields");
   for (const [key, title] of [["panelRecvTopic", "Receive topic"], ["panelSendTopic", "Send topic"]]) field(topics, panel, key, title);
   connection.append(topics);
+  const yaml = element("button", undefined, "btn"); yaml.type = "button"; yaml.append(mdi("code-braces"), "Edit screen as YAML");
+  yaml.onclick = () => objectYaml(`${selected} as YAML`, panel, value => { config.nspanels[selected] = value; });
+  more.append(yaml);
   advanced(more, panel, "All screen options (JSON)");
   const remove = section(body);
   remove.append(action("Remove screen", () => {
@@ -713,7 +803,9 @@ window.addEventListener("scroll", () => {
   wrap.classList.toggle("stuck", scrollY > 0);
 }, {passive: true});
 // Each preview brings every page of the screen: redraw the thumbnails from it.
+let lastPreview = null;
 window.onPreviewData = async result => {
+  lastPreview = result;
   if (yamlMode || !config || result.panel !== selected) return;
   const panel = config.nspanels[selected], seq = ++thumbSeq, [width, height] = thumbBox(panel);
   for (const frame of [...($("film")?.querySelectorAll(".frame") || [])]) {
@@ -786,7 +878,7 @@ async function loadStatus() {
 }
 async function load() {
   updateStatus("loading");
-  const [data] = await Promise.all([api("config"), loadStatus()]);
+  const [data] = await Promise.all([api("config"), loadStatus(), loadEntityInfo().catch(() => {})]);
   revision = data.revision; cardTypes = data.cardTypes;
   saved = {yaml: data.yaml, json: ""};
   $("yaml").value = data.yaml; yamlMode = true;
@@ -924,4 +1016,5 @@ for (const [id, merge] of [["import-merge", true], ["import-replace", false]]) {
 }
 $("toast-close").onclick = hideToast;
 window.addEventListener("beforeunload", event => { if (dirty) { event.preventDefault(); event.returnValue = ""; } });
-load().catch(error => { updateStatus("bad"); message(error.message, true); });
+// After every deferred script has run (preview.js defines NSPreview after this file).
+document.addEventListener("DOMContentLoaded", () => load().catch(error => { updateStatus("bad"); message(error.message, true); }));

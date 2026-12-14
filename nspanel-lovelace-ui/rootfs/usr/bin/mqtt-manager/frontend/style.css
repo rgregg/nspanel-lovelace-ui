@@ -270,3 +270,44 @@ nspanel-screen-preview{display:block}
 .popup{position:fixed;display:block;z-index:70;right:auto;top:auto;width:max-content;min-width:240px;max-width:calc(100vw - 16px)}
 #page-yaml{min-height:50vh}
 @media(max-width:899px){.strip-wrap{padding:4px 8px 6px}.typechip{display:none}}
+
+/* Entity rows: Home Assistant's entity row with a state badge; a row opens in place. */
+.section-title{font-size:14px;font-weight:500;margin:16px 0 4px;display:flex;align-items:center;gap:8px}
+.section-title .grow{flex:1}.section-title .count{font-size:12px;font-weight:400;color:var(--text2)}
+.list{margin:0 -16px}
+.erow{border-top:1px solid transparent;padding:0;display:block}
+.erow.open{background:var(--hover);border-top-color:var(--divider);border-bottom:1px solid var(--divider)}
+.eline{display:flex;align-items:center;gap:16px;min-height:56px;padding:4px 8px 4px 16px;cursor:pointer;position:relative}
+.eline:hover{background:var(--hover)}
+.eline:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+.badge{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:22px;color:var(--state-off);flex:none;background:var(--hover)}
+.badge.on{color:#e6b800;background:rgba(253,216,53,.18)}
+.badge.bad{color:var(--error);background:var(--error-soft)}
+.badge.link{color:var(--primary);background:var(--primary-soft)}
+.etext{flex:1;min-width:0}.etext div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.etext .s{font-size:12px;color:var(--text2)}
+.estate{font-size:14px;color:var(--text2);white-space:nowrap;max-width:30%;overflow:hidden;text-overflow:ellipsis}
+.eline .chev{font-size:20px;color:var(--text2)}
+.eline .drag-handle{position:absolute;left:-2px;font-size:20px;opacity:0;cursor:grab}
+.eline:hover .drag-handle,.eline:focus-within .drag-handle{opacity:.7}
+.emore{display:grid;padding:4px 16px 14px 72px;gap:12px 16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+.emore .wide,.emore .actions{grid-column:1/-1}
+.emore .wide details{margin:0}
+.row-err{margin:-6px 16px 8px 72px;font-size:12px}
+.inline-warn{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;background:var(--warning-soft);font-size:13px;margin:4px 0 8px}
+.inline-warn .mdi{color:var(--warning-text);font-size:18px}
+.adder{margin:0 -16px}
+.addline{display:flex;justify-content:flex-start;gap:16px;min-height:52px;padding:4px 16px;border-radius:0;width:100%;text-align:left}
+.addline .badge{background:none;color:var(--primary);border:1px dashed var(--primary)}
+.search{position:relative;display:flex;align-items:center;padding:8px 16px}
+.search .picker{flex:1}.search .picker input{padding-left:40px;margin:0}
+.search .search-icon{position:absolute;left:28px;top:20px;font-size:20px;color:var(--text2);z-index:1}
+.search-tools{display:flex;justify-content:space-between;gap:8px;padding:0 8px 8px}
+@media(max-width:899px){.emore{grid-template-columns:minmax(0,1fr);padding-left:16px}.row-err{margin-left:16px}}
+.picker-option{align-items:center;justify-content:flex-start}
+.picker-option .badge.sm{width:32px;height:32px;font-size:18px}
+.picker-option .ptext{display:flex;flex-direction:column;flex:1;min-width:0}.picker-option .ptext span,.picker-option .ptext small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-option .pstate{color:var(--text2);white-space:nowrap}
+.caps{margin:10px 0}.caps .mdi{font-size:14px;color:var(--success)}
+.sheet section>.btn{margin-top:8px}
+.section-title h3{font-size:14px;font-weight:500}

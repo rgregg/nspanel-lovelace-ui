@@ -393,6 +393,12 @@
       await paint(selection);
     },
     thumbnail,
+    // How many entities a page type has room for on a panel model; null when not known (custom firmware, other types).
+    async slots(model, type) {
+      if (model === "custom" || !DRAWABLE.has(type) || type === "cardThermo") return null;
+      const layout = await loadLayout(layoutModel(model));
+      return layout[type] ? slotCount(layout[type]) || null : null;
+    },
     error(text) {
       $("preview-pane").replaceChildren(previewBar(), note(`Preview unavailable: ${text}`, "pv-errors"));
     },

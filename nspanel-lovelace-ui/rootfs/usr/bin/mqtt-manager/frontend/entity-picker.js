@@ -9,7 +9,8 @@
       .then(list => { cache = list; loadedAt = Date.now(); loading = null; return list; });
     return loading;
   }
-  function create({value, domains, onChange, label}) {
+  // listOnFocus false: the list opens only once something is typed (the inline "add" search).
+  function create({value, domains, onChange, label, listOnFocus = true}) {
     const wrap = element("div", undefined, "picker");
     const input = element("input"), list = element("ul", undefined, "picker-list");
     input.type = "text"; input.value = value || ""; input.autocomplete = "off"; input.spellcheck = false;
@@ -38,14 +39,20 @@
       shown.forEach((entity, i) => {
         const item = element("li", undefined, "picker-option");
         item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false");
-        item.append(element("span", entity.name), element("small", entity.entity_id));
+        // As in Home Assistant's entity picker: icon, name, entity id, and the state on the right.
+        const icon = (entity.icon || "").startsWith("mdi:") ? entity.icon.slice(4) : (window.DOMAIN_ICONS || {})[entity.domain] || "help-circle-outline";
+        const badge = element("span", undefined, "badge sm"), glyph = element("span", undefined, `mdi mdi-${icon}`);
+        glyph.setAttribute("aria-hidden", "true"); badge.append(glyph);
+        const text = element("span", undefined, "ptext"); text.append(element("span", entity.name), element("small", entity.entity_id));
+        item.append(badge, text);
+        if (entity.state) item.append(element("small", `${entity.state}${entity.unit ? ` ${entity.unit}` : ""}`, "pstate"));
         item.onmousedown = event => { event.preventDefault(); choose(entity); };
         list.append(item);
       });
       active = shown.length ? 0 : -1; highlight();
       list.hidden = !shown.length; input.setAttribute("aria-expanded", String(shown.length > 0));
     }
-    input.onfocus = async () => { entities = await loadEntities(false); refresh(); };
+    input.onfocus = async () => { entities = await loadEntities(false); if (listOnFocus || input.value) refresh(); };
     input.oninput = () => refresh();
     input.onchange = () => onChange(input.value.trim());
     input.onblur = () => close();

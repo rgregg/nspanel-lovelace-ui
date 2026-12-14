@@ -1,3 +1,10 @@
+## 4.8.13-rg.9
+
+- Web editor, step 3 of 5: a page's entities are Home Assistant style rows: an icon badge, the name, the entity id and its current state. An entity Home Assistant doesn't know shows an error on its row. Click a row to edit it in place (entity, display name, icon, colour, every option as JSON, move up or down, remove with Undo). Rows that open another page say which page.
+- **Add entity** opens a search right in the list; the list says how many of the page's places are used ("5 of 6 places") and warns when entities won't fit.
+- Screen settings show what the device reported (model, firmware, screen size, board, what it can draw, when it was last heard) and have **Edit screen as YAML**. The entity list from Home Assistant now includes each entity's state, unit and icon.
+- Fixed: on some loads the editor started before the preview code and showed no thumbnails.
+
 ## 4.8.13-rg.8
 
 - Web editor, step 2 of 5: a filmstrip of the screen's pages replaces the row of page buttons. Each page is shown as a real thumbnail: the preview's own drawing, and for `model: custom` panels the firmware's own drawing. When idle (the screensaver) comes first and pages opened only by a link come last. Drag a page to reorder it, or into or out of the "Opened by a link" group. Once you scroll, the strip folds into one row of chips.

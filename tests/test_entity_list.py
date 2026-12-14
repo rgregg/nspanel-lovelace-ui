@@ -9,7 +9,7 @@ BACKEND = Path(__file__).resolve().parents[1] / 'nspanel-lovelace-ui/rootfs/usr/
 
 STATES = [
     {'entity_id': 'switch.b', 'state': 'on', 'attributes': {}},
-    {'entity_id': 'light.a', 'state': 'off', 'attributes': {'friendly_name': 'Lamp'}},
+    {'entity_id': 'light.a', 'state': 'off', 'attributes': {'friendly_name': 'Lamp', 'icon': 'mdi:lamp', 'unit_of_measurement': 5}},
 ]
 
 
@@ -31,8 +31,8 @@ class ListEntitiesTests(unittest.TestCase):
     def test_lists_sorted_with_names_and_domains(self):
         self.ha.send_message = self.answer(STATES)
         self.assertEqual(self.ha.list_entities(), [
-            {'entity_id': 'light.a', 'name': 'Lamp', 'domain': 'light'},
-            {'entity_id': 'switch.b', 'name': 'switch.b', 'domain': 'switch'}])
+            {'entity_id': 'light.a', 'name': 'Lamp', 'domain': 'light', 'state': 'off', 'unit': '', 'icon': 'mdi:lamp'},
+            {'entity_id': 'switch.b', 'name': 'switch.b', 'domain': 'switch', 'state': 'on', 'unit': '', 'icon': ''}])
         self.assertEqual(self.sent, {'type': 'get_states'})
 
     def test_does_not_touch_the_live_cache(self):

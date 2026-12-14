@@ -17,7 +17,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     const page = await browser.newPage({viewport:{width:1360,height:1000}});
     const errors=[];page.on('pageerror', e=>errors.push(e.message));
     let entityReply = {status: 200, body: {entities: [
-      {entity_id: 'light.desk_lamp', name: 'Desk Lamp', domain: 'light'},
+      {entity_id: 'light.desk_lamp', name: 'Desk Lamp', domain: 'light', state: 'on', unit: '', icon: ''},
       {entity_id: 'light.ceiling', name: 'Ceiling', domain: 'light'},
       {entity_id: 'climate.hall', name: 'Hall thermostat', domain: 'climate'}]}};
     const entityCommand = ['entityUpd', 'Lights', ...Array(12).fill(''), 'light', 'i1', '', '65535', 'Ceiling', '1'].join('~');
@@ -149,10 +149,33 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('.frame[data-key=hiddenCards]', {hasText: 'QR code'}).waitFor();
     await page.getByText('Only opened by a link from another page').waitFor();
     await page.locator('#film').getByRole('option',{name:'Imported room',exact:true}).click();
-    await page.getByRole('button',{name:'Remove entity',exact:true}).first().click();
+    // Entity rows: closed, a row shows the name, the entity id and a missing-entity error; it opens in place.
+    const row = page.locator('.erow').first();
+    assert.match(await row.innerText(), /light\.kitchen/);
+    await row.locator('.row-err', {hasText: 'light.kitchen is not in Home Assistant'}).waitFor();
+    assert.equal(await row.locator('.badge.bad').count(), 1);
+    assert.equal(await page.getByRole('button',{name:'Remove entity',exact:true}).count(), 0, 'actions only in an open row');
+    await row.locator('.eline').click();
+    assert.equal(await row.locator('.eline').getAttribute('aria-expanded'), 'true');
+    await page.getByRole('button',{name:'Remove entity',exact:true}).click();
+    await page.getByRole('button', {name: 'Undo'}).click();
+    assert.equal(await page.evaluate(() => config.nspanels.lounge.cards[0].entities.length), 1, 'Undo brings the entity back');
+    await page.locator('.erow .eline').first().click();
+    await page.getByRole('button',{name:'Remove entity',exact:true}).click();
     assert.equal(await page.getByRole('button',{name:'Remove entity',exact:true}).count(), 0);
-    // Icon chooser: search the panel's icon set, pick one, keep it as mdi:<name>, remove it again.
+    // Add with the inline search: type, Enter adds the highlighted entity and the search stays open for the next.
     await page.getByRole('button',{name:'Add entity',exact:true}).click();
+    const search = page.getByRole('combobox', {name: 'Search entities to add'});
+    await search.fill('lamp'); await page.locator('.adder .picker-option', {hasText: 'Desk Lamp'}).waitFor();
+    await search.press('Enter');
+    assert.deepEqual(await page.evaluate(() => config.nspanels.lounge.cards[0].entities), [{entity: 'light.desk_lamp'}]);
+    await page.getByRole('combobox', {name: 'Search entities to add'}).and(page.locator(':focus')).waitFor();
+    await page.locator('.erow', {hasText: 'Desk Lamp'}).locator('.estate', {hasText: 'on'}).waitFor();
+    assert.equal(await page.locator('.erow .badge.on').count(), 1, 'an on state lights the badge');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Add entity',exact:true}).waitFor();
+    // Icon chooser: search the panel's icon set, pick one, keep it as mdi:<name>, remove it again.
+    await page.locator('.erow .eline').first().click();
     await page.getByRole('button',{name:/Choose icon/}).first().click();
     await page.locator('#icon-dialog').waitFor();
     await page.locator('.icon-cell').first().waitFor();
@@ -181,6 +204,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.evaluate(() => { delete config.nspanels.lounge.cards[0].entities[0].color; render(); });
     // Reordering entities: drag by the handle, or use the arrow buttons.
     await page.evaluate(() => { config.nspanels.lounge.cards[0].entities = ['light.a', 'light.b', 'light.c'].map(entity => ({entity})); render(); });
+    for (let i = 0; i < 3; i += 1) await page.locator('.erow:not(.open) .eline').first().click();
     const entityOrder = () => page.evaluate(() => config.nspanels.lounge.cards[0].entities.map(e => e.entity.slice(-1)).join(''));
     assert.equal(await entityOrder(), 'abc');
     assert.equal(await page.getByRole('button', {name: 'Move entity up'}).first().isDisabled(), true);
@@ -202,15 +226,25 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     assert.equal(await entityOrder(), 'bac');
     assert.equal(await page.locator('.entity-row.dragging').count(), 0);
     await page.setViewportSize({width:1360,height:1000});
+    // Places: a US portrait entities page shows 6; more are flagged.
+    await page.evaluate(() => { config.nspanels.lounge.model = 'us-p'; config.nspanels.lounge.cards[0].entities = Array.from({length: 7}, (_, i) => ({entity: `light.l${i}`})); render(); });
+    await page.getByText('7 of 6 places').waitFor();
+    await page.getByText('the last 1 are not shown', {exact: false}).waitFor();
     await page.evaluate(() => { config.nspanels.lounge.cards[0].entities = [{entity: ''}]; render(); });
-    // Go to card: pick the hidden QR card; it gets a navigation key and the row gets its name.
-    await page.getByRole('button',{name:'Add a link to another card',exact:true}).click();
-    await page.getByLabel('Go to card', {exact:true}).selectOption({label: 'QR code (hidden card)'});
+    await page.getByText('1 of 6 places').waitFor();
+    assert.equal(await page.locator('.inline-warn').isVisible(), false);
+    // A link to another page: pick the link-only QR page; it gets a navigation key and the row gets its name.
+    await page.getByRole('button',{name:'Add entity',exact:true}).click();
+    await page.getByRole('button',{name:'Add a link to another page instead',exact:true}).click();
+    await page.getByLabel('Opens page', {exact:true}).selectOption({label: 'QR code (hidden card)'});
     assert.deepEqual(await page.evaluate(() => { const l = config.nspanels.lounge; return [l.cards[0].entities[1].entity, l.hiddenCards[0].key, l.cards[0].entities[1].name]; }),
       ['navigate.qr-code', 'qr-code', 'QR code']);
-    assert.equal(await page.getByLabel('Go to card', {exact:true}).inputValue(), '0');
-    await page.getByRole('button',{name:'Remove entity',exact:true}).nth(1).click();
-    await page.getByRole('button',{name:'Remove entity',exact:true}).first().click();
+    assert.equal(await page.getByLabel('Opens page', {exact:true}).inputValue(), '0');
+    await page.locator('.erow', {hasText: 'Opens QR code'}).waitFor();
+    await page.getByRole('button',{name:'Remove entity',exact:true}).click();
+    await page.locator('.erow .eline').first().click();
+    await page.getByRole('button',{name:'Remove entity',exact:true}).click();
+    assert.deepEqual(await page.evaluate(() => config.nspanels.lounge.cards[0].entities), []);
     // Idle behaviour: no screensaver, a default card and the idle time are plain fields on the Screensaver tab.
     // A selection change schedules its own preview request: let it land before the next refresh.
     await Promise.all([page.waitForResponse('**/api/preview'), page.locator('#film').getByRole('option',{name:'When idle',exact:true}).click()]);
@@ -225,6 +259,10 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     assert.equal(await page.evaluate(() => 'disable' in config.nspanels.lounge.screensaver), false);
     // Physical buttons: left defaults to its relay; the right one can run Home Assistant services per gesture.
     await settings();
+    // Screen settings: the whole screen as YAML, applied as one edit.
+    await page.getByRole('button', {name: 'Edit screen as YAML'}).click();
+    await page.waitForFunction(() => /panelRecvTopic: tele\/lounge\/RESULT/.test(document.getElementById('page-yaml').value));
+    await page.getByRole('button', {name: 'Cancel'}).and(page.locator('#page-yaml-cancel')).click();
     await page.getByText('Physical buttons', {exact:true}).click();
     assert.equal(await page.getByLabel('Left button mode').inputValue(), 'relay');
     assert.equal(await page.getByLabel('Right button mode').inputValue(), 'off');
@@ -364,7 +402,13 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     assert.equal(await page.evaluate(() => window.pickedValue), 'sensor.typed_by_hand');
     // Closing the gallery while it is still loading must not leave the + button stuck.
     thumbDelay = 1500;
+    statusReply = {panels: {name_of_your_panel: {heardSecondsAgo: 5, device: {device: 'nightstand-screen', firmware: 'v1', screen: '800x480', board: '', caps: ['cardData', 'touch']}}}};
     await page.reload(); await loaded();
+    // The settings sheet lists what the device announced, including its capabilities.
+    await settings();
+    assert.deepEqual(await page.locator('#settings-sheet .caps .pill').allInnerTexts(), ['cardData', 'touch']);
+    await page.locator('#settings-sheet dd', {hasText: 'nightstand-screen v1'}).waitFor();
+    await closeSettings();
     await page.getByRole('button',{name:'Add page',exact:true}).click();
     await page.locator('#card-gallery').waitFor();
     await page.keyboard.press('Escape');
@@ -560,6 +604,6 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('#preview-pane').waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log('Screenshots: ' + dir);
-    console.log('Browser smoke passed: load (first page), screen tabs, filmstrip (thumbnails, keys, page menu, drag, compact, undo/redo), save states, unchanged save keeps the file, save errors, Ctrl+S, edit, save, backup, AppDaemon import, merge, visual editor, screen settings sheet, per-model preview (eu, us-l, us-p, custom) incl. thermostat, model custom settings, mobile layout; no page errors.');
+    console.log('Browser smoke passed: entity rows (state, missing entity, open in place, inline search, places), screen YAML, load (first page), screen tabs, filmstrip (thumbnails, keys, page menu, drag, compact, undo/redo), save states, unchanged save keeps the file, save errors, Ctrl+S, edit, save, backup, AppDaemon import, merge, visual editor, screen settings sheet, per-model preview (eu, us-l, us-p, custom) incl. thermostat, model custom settings, mobile layout; no page errors.');
   } finally {if(browser) await browser.close(); server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
