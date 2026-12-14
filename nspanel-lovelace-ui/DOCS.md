@@ -12,6 +12,19 @@ Select a panel to edit its connection topics, locale, clock formats, cards, enti
 
 The editor stays available while the backend is waiting for Home Assistant or MQTT. Saving confirms the file was accepted, not that a physical panel is connected.
 
+## Preview a custom-firmware panel
+
+A `model: custom` panel running [nightstand-screen](https://github.com/rgregg/nightstand-screen) is previewed by that firmware's own drawing code (shipped with the add-on), at the panel's real size and with its board's fonts, so the preview is what the panel shows. **Compare with live screen** puts the panel's own screenshot beside it; for that, add the panel's address and admin password to `/config/panel_devices.yaml`, a file the editor never sends to the browser:
+
+```yaml
+lab_wall:                 # the panel's name in panels.yaml
+  host: 192.0.2.69        # address or host name, optionally :port
+  password: "admin password from the panel's setup portal"
+  board: crowpanel-7      # optional: sunton-4.3, crowpanel-7 or waveshare-7b, when the firmware does not announce it
+```
+
+See "Custom-firmware panels" in the configuration documentation for details.
+
 ## Import an existing configuration
 
 1. Select **Import YAML** and upload or paste either your existing add-on `panels.yaml` or AppDaemon `apps.yaml`.

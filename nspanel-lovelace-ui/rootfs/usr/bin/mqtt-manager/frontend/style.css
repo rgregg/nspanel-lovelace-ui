@@ -40,3 +40,15 @@
 
 .panel-buttons{margin:12px 0}.panel-buttons summary{cursor:pointer;font-weight:600}.button-box{margin:10px 0;padding:10px 14px;display:grid;gap:10px;border:1px solid var(--line);border-radius:8px}.button-box legend{padding:0 6px;font-weight:600}.gesture-row{display:grid;grid-template-columns:minmax(90px,120px) repeat(3,minmax(0,1fr));gap:8px;align-items:end}.gesture-row strong{align-self:center}@media(max-width:700px){.gesture-row{grid-template-columns:1fr}}
 .entity-look{display:flex;gap:8px;align-items:end}.color-choose{position:relative;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:7px 12px;background:var(--surface);color:var(--text);margin:0}.color-choose:hover{background:var(--tint);border-color:var(--accent)}.color-choose:focus-within{outline:3px solid #33a6c1;outline-offset:2px}.color-choose input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;padding:0;border:0;cursor:pointer}.swatch{width:20px;height:20px;border-radius:50%;border:1px solid var(--line);flex:none}.swatch.unset{background:repeating-linear-gradient(45deg,var(--line) 0 3px,transparent 3px 6px)}
+/* <nspanel-screen-preview> (screen-preview.js): model custom panels drawn by their firmware's own code. */
+nspanel-screen-preview{display:block}
+.nsp-row{display:flex;flex-wrap:wrap;gap:12px;padding:12px;background:#0b0f16;border-radius:12px}
+.nsp-figure{flex:1 1 280px;margin:0;min-width:0}
+.nsp-canvas{display:block;width:100%;height:auto;border-radius:6px;cursor:pointer;background:#000}
+.nsp-live .nsp-canvas{cursor:default}
+.nsp-caption{font-size:12px;color:#8a94a6;margin-top:6px}
+.nsp-tools{display:flex;justify-content:flex-end;margin-bottom:8px}
+.nsp-tools:empty{display:none}
+.nsp-status{font-size:13px;margin:6px 0 0}
+.nsp-status:empty{display:none}
+.pv-board{display:flex;gap:8px;align-items:center;margin-bottom:10px;font-size:13px}

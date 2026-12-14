@@ -192,6 +192,28 @@ class PreviewModelTests(unittest.TestCase):
                 self.assertEqual(result['errors'], [])
                 self.assertEqual(result['model'], model)
 
+    def test_setup_commands_start_the_panel_like_the_add_on_does(self):
+        result = self.render()
+        self.assertEqual(result['setup'][0], 'dimmode~10~100~6371~~0')
+        self.assertTrue(result['setup'][1].startswith('time~') and result['setup'][1].endswith('~'))
+        self.assertEqual(result['setup'][2], 'date~' + result['date'])
+        black = self.render(DRAFT.replace('    model: us-p\n', '    model: us-p\n    defaultBackgroundColor: black\n'))
+        self.assertEqual(black['setup'][0], 'dimmode~10~100~0~~0')
+
+    def test_custom_panel_reports_what_its_device_announced(self):
+        import device
+        draft = DRAFT.replace('model: us-p', 'model: custom')
+        self.assertIsNone(self.render(draft)['device'])
+        info = device.parse_startup('event,startup,55,eu,device=nightstand-screen,fw=v2,screen=1024x600,board=waveshare-7b'.split(','))
+        try:
+            device.remember('panel', info)
+            result = self.render(draft)
+            self.assertEqual(result['model'], 'custom')
+            self.assertEqual(result['device']['board'], 'waveshare-7b')
+            self.assertEqual(result['device']['screen'], '1024x600')
+        finally:
+            device.remember('panel', None)
+
     def test_missing_model_reports_the_add_on_default(self):
         result = self.render(DRAFT.replace('    model: us-p\n', ''))
         self.assertEqual(result['model'], 'eu')

@@ -1,0 +1,8 @@
+{
+  "repository": "rgregg/nightstand-screen",
+  "commit": "09abffa8b982593e897d4bb2ca8b3f149772a88a",
+  "dirty": false,
+  "describe": "09abffa",
+  "emscripten": "emscripten/emsdk:4.0.10",
+  "lvgl": "v9.6.0"
+}

@@ -31,6 +31,21 @@ class AnnouncementTests(unittest.TestCase):
         self.assertFalse(info.supports('voice'))
         self.assertEqual(info.describe(), 'nightstand-screen v1.4-3-gabc1234 800x480 (cardData, lux, touch)')
 
+    def test_board_is_announced_and_remembered_per_panel(self):
+        self.assertEqual(device.parse_startup(ANNOUNCE.split(',')).board, '')
+        info = device.parse_startup((ANNOUNCE + ',board=crowpanel-7').split(','))
+        self.assertEqual(info.board, 'crowpanel-7')
+        self.assertEqual(info.as_dict(), {'device': 'nightstand-screen', 'firmware': 'v1.4-3-gabc1234', 'screen': '800x480',
+                                          'board': 'crowpanel-7', 'caps': ['cardData', 'lux', 'touch']})
+        try:
+            device.remember('lab', info)
+            self.assertIs(device.announced('lab'), info)
+            self.assertIsNone(device.announced('other'))
+            device.remember('lab', None)
+            self.assertIsNone(device.announced('lab'))
+        finally:
+            device.remember('lab', None)
+
     def test_unknown_and_malformed_fields_are_ignored(self):
         info = device.parse_startup('event,startup,55,eu,junk,=x,colour=blue,device=x'.split(','))
         self.assertEqual((info.id, info.firmware, info.screen, info.caps), ('x', '', '', frozenset()))

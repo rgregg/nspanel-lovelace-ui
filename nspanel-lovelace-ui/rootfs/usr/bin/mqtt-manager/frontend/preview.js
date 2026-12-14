@@ -14,7 +14,8 @@
   const DISABLED = 27501, BUTTON_TEXT = 1374, WHITE = 65535;
   // Models with a generated layout, and the one drawn for an unknown model (the add-on's own default).
   const MODELS = {eu: "EU", "us-l": "US landscape", "us-p": "US portrait"}, FALLBACK_MODEL = "eu";
-  // Panels running their own firmware (model custom) lay pages out on the EU grid.
+  // Panels running their own firmware (model custom) are drawn by that firmware's own UI code instead
+  // (screen-preview.js, paintCustom below); the EU layout stands in only for the card gallery's thumbnails.
   const ALIASES = {custom: "eu"};
   const layoutPromises = {};
   let data = null;
@@ -222,6 +223,7 @@
   const DRAWABLE = new Set(["cardEntities", "cardGrid", "cardGrid2", "cardThermo"]);
   function note(text, cls) { return element("p", text, cls); }
   async function paint(selection) {
+    if (data.model === "custom") return paintCustom(selection);
     const root = $("preview-pane"), model = layoutModel(data.model), layout = await loadLayout(model);
     root.replaceChildren();
     const bar = element("div", undefined, "pv-bar");
@@ -243,6 +245,77 @@
     root.append(stage);
     const shown = Object.hasOwn(ALIASES, data.model) ? `${data.model} panel, drawn with the ${MODELS[model]} layout` : `${MODELS[model]} panel (${model})`;
     root.append(note(`Approximate preview of the ${shown}: text and icons are exactly what the panel will be sent, using current Home Assistant states. Fonts and the on/off switch are drawn approximately.`, "pv-note"));
+  }
+  // model custom: the firmware draws the page. Messages are what the add-on sends the panel: its startup
+  // commands (background, clock), the page type, then the card's own commands.
+  let customView = null, buildInfo = null;
+  const BOARD_KEY = panel => `nspanel.preview.board.${panel}`;
+  function customPayloads(selection) {
+    const setup = data.setup || [];
+    if (selection === "saver") {
+      const saver = data.screensaver || {};
+      return saver.type ? [...setup, `pageType~${saver.type}`, ...(saver.commands || [])] : null;
+    }
+    const card = selection && data.cards.find(c => c.hidden === (selection.key === "hiddenCards") && c.index === selection.index);
+    return card ? [...setup, `pageType~${card.type}`, ...card.commands] : null;
+  }
+  // The board to draw: what the device announced, then panel_devices.yaml, then the editor's own pick, then
+  // the only board with the announced screen size. Returns [board, where it came from].
+  function chooseBoard(boards, boardForScreen) {
+    const device = data.device || {}, access = data.access || {};
+    let picked = null;
+    try { picked = localStorage.getItem(BOARD_KEY(data.panel)); } catch (_) { /* storage blocked */ }
+    if (device.board && boards[device.board]) return [device.board, "announced by the device"];
+    if (access.board && boards[access.board]) return [access.board, "set in panel_devices.yaml"];
+    if (picked && boards[picked]) return [picked, "picked here"];
+    const guess = boardForScreen(device.screen);
+    if (guess) return [guess, `the only board with the device's ${device.screen} screen`];
+    return [Object.keys(boards)[0], device.screen ? `a guess for a ${device.screen} screen: pick the board` : "a guess: pick the board"];
+  }
+  async function paintCustom(selection) {
+    const root = $("preview-pane");
+    root.replaceChildren();
+    const bar = element("div", undefined, "pv-bar");
+    bar.append(element("h2", "Preview"));
+    bar.append(iconButton("refresh", "Refresh preview", () => window.refreshPreview())); root.append(bar);
+    if (data.errors.length) root.append(note(data.errors.join("\n"), "pv-errors"));
+    let lib;
+    try {
+      lib = await window.NSScreenPreview.load();
+      buildInfo ||= await fetch("nightstand/build-info.json").then(r => r.json()).catch(() => ({}));
+    } catch (error) {
+      root.append(note(`Preview unavailable: the panel firmware's drawing code did not load (${error.message}).`, "pv-errors"));
+      return;
+    }
+    const [board, source] = chooseBoard(lib.BOARDS, lib.boardForScreen);
+    const picker = element("select");
+    picker.setAttribute("aria-label", "Board");
+    for (const [key, info] of Object.entries(lib.BOARDS)) {
+      const option = element("option", info.label);
+      option.value = key; option.selected = key === board;
+      picker.append(option);
+    }
+    picker.addEventListener("change", () => {
+      try { localStorage.setItem(BOARD_KEY(data.panel), picker.value); } catch (_) { /* storage blocked */ }
+      paintCustom(selection);
+    });
+    const pick = element("label", "Board ", "pv-board");
+    pick.append(picker);
+    root.append(pick);
+    const payloads = customPayloads(selection);
+    if (!payloads) { root.append(note("Nothing to preview for this card yet.", "pv-note")); return; }
+    customView ||= document.createElement("nspanel-screen-preview");
+    customView.board = board;
+    customView.screenshotSrc = data.access && data.access.screenshot ? `api/screenshot?panel=${encodeURIComponent(data.panel)}` : null;
+    customView.payloads = payloads;
+    root.append(customView);
+    const device = data.device;
+    const from = device ? `The device announced ${[device.device, device.firmware, device.screen, device.board].filter(Boolean).join(" ")}.`
+      : "The device has not announced itself since the add-on started.";
+    const commit = buildInfo && buildInfo.commit ? ` (nightstand-screen ${buildInfo.commit.slice(0, 7)})` : "";
+    root.append(note(`Drawn by the panel firmware's own code${commit} for the ${lib.BOARDS[board].label}: ${source}. ${from} ` +
+      "Content is exactly what the panel will be sent, using current Home Assistant states.", "pv-note"));
+    if (!customView.screenshotSrc) root.append(note("To compare with the live screen, add the panel's address and admin password to panel_devices.yaml (see the add-on's documentation).", "pv-note"));
   }
   // How many entities a card page has room for, and how many the card sent (six fields each from field 14).
   function slotCount(page) {

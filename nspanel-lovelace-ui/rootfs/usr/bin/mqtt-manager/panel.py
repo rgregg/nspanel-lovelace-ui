@@ -272,6 +272,7 @@ class LovelaceUIPanel:
         """Keep and log what the device said about itself; warn when it does not match the panel's model."""
         changed = info != self.device or not self._device_checked
         self.device = info
+        device.remember(self.name, info)
         self._device_checked = True
         if not changed:
             return

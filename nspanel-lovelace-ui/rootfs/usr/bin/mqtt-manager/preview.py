@@ -12,6 +12,7 @@ import time
 from dateutil import tz
 
 import config_manager
+import device
 import libs.home_assistant
 import libs.panel_cmd
 from ha_cards import Screensaver, card_factory
@@ -138,7 +139,7 @@ def _card_entities(panel, settings):
 
 def render_preview(draft_yaml, panel_name=None, wait_seconds=2.0):
     """Return what each card and the screensaver of ``panel_name`` would send to the panel."""
-    result = {"panels": [], "panel": None, "model": None, "cards": [],
+    result = {"panels": [], "panel": None, "model": None, "device": None, "setup": [], "cards": [],
               "screensaver": {"commands": []}, "time": "", "date": "", "icons": {}, "errors": []}
     errors = result["errors"]
     try:
@@ -156,6 +157,9 @@ def render_preview(draft_yaml, panel_name=None, wait_seconds=2.0):
         settings = _panel_settings(config, name)
         panel = PreviewPanel(name, settings)
         result["model"] = panel.model
+        info = device.announced(name)
+        if info is not None:
+            result["device"] = info.as_dict()
         cards = _build(panel, settings, errors)
         saver_config = settings.get("screensaver")
         screensaver = Screensaver(settings["locale"], saver_config, panel) if isinstance(saver_config, dict) and saver_config else None
@@ -190,10 +194,20 @@ def render_preview(draft_yaml, panel_name=None, wait_seconds=2.0):
                 result[key] = formatter(settings, now)
             except Exception as exc:  # e.g. a malformed timeFormat or dateFormat
                 errors.append(f"Could not format the {key}: {exc}")
+        result["setup"] = _setup_commands(settings, result["time"], result["date"])
     except Exception as exc:  # a bad draft must never break the editor
         logging.exception("Preview failed")
         errors.append(f"Preview failed: {exc}")
     return result
+
+
+def _setup_commands(settings, time_text, date_text):
+    """What the panel is sent before its first page (LovelaceUIPanel.dimmode, update_time, update_date), so a
+    preview that runs the panel's own code (model custom) starts from the same background and clock."""
+    background = settings.get("defaultBackgroundColor", "ha-dark")
+    background = {"ha-dark": 6371, "black": 0}.get(background, background)
+    return [f"dimmode~10~100~{background}~~{settings.get('featExperimentalSliders', 0)}",
+            f"time~{time_text}~", f"date~{date_text}"]
 
 
 def _sample_state(entity_id, state, **attributes):

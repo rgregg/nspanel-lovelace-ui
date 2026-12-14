@@ -111,14 +111,42 @@ A custom-firmware device announces itself in its startup event with extra `key=v
 display version and model, which stay the NSPanel protocol level it speaks:
 
 ```
-event,startup,55,eu,device=nightstand-screen,fw=v1.4,screen=800x480,caps=cardData+touch+lux
+event,startup,55,eu,device=nightstand-screen,fw=v1.4,screen=800x480,board=crowpanel-7,caps=cardData+touch+lux
 ```
 
-`device` says it is not a Nextion NSPanel; `fw` is its firmware version, `screen` its size in pixels and `caps` what it
-can do (`cardData`, `touch`, `lux` for a light sensor that sets the backlight under the add-on's brightness,
+`device` says it is not a Nextion NSPanel; `fw` is its firmware version, `screen` its size in pixels, `board` which
+board it runs on (nightstand-screen: `sunton-4.3`, `crowpanel-7`, `waveshare-7b`; firmware from 2026-12-14 on) and
+`caps` what it can do (`cardData`, `touch`, `lux` for a light sensor that sets the backlight under the add-on's brightness,
 `voice`). The add-on logs the announcement, and never offers a TFT update to a device that announces itself, even
 when its panel still says `eu`. A real NSPanel sends no extra fields. The log warns when a `custom` panel's device
 does not announce itself, or does not list `cardData` while the panel has a `cardData` card.
+
+### Editor preview of a custom panel
+
+For a `model: custom` panel running nightstand-screen, the editor's preview is drawn by the firmware's own UI code,
+built for the browser and shipped with the add-on (`frontend/nightstand/`, with the nightstand-screen commit it was
+built from), at the panel's real size. It is what the panel draws for the same messages, including the unsaved
+draft. The board (which fixes the size and the icon font) is the one the device announced (`board=`), else the one
+in `panel_devices.yaml` below, else the one picked in the preview's **Board** list (kept in the browser), else the
+only board with the announced screen size. A click on the drawing is a tap on the panel.
+
+### Compare with the live screen
+
+**Compare with live screen** shows the panel's own screenshot (its `/screenshot` page) beside the preview. The add-on
+fetches it, signing in as `admin` with the device's admin password (the one set in its setup portal), so the
+password never reaches the browser. Because the editor sends `panels.yaml` to the browser, the address and password
+go in a file of their own beside it, `/config/panel_devices.yaml` (the add-on's config folder, `addon_configs/<slug>/`
+from Samba or the File editor), read only by the add-on:
+
+```yaml
+lab_wall:                 # the panel's name in panels.yaml
+  host: 192.0.2.69        # its address or host name, optionally :port
+  password: "admin password from the setup portal"
+  board: crowpanel-7      # optional: the board, for firmware that does not announce board=
+```
+
+The file is optional, and so is every panel in it; without a host and password the button is not shown. Changes
+apply on the next preview, without a restart.
 
 ## TFT firmware updates (4.8.1+)
 

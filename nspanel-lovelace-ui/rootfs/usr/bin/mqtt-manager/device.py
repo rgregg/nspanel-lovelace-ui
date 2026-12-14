@@ -3,12 +3,13 @@
 A panel running other firmware announces itself with extra `key=value` fields after the usual four:
 
     event,startup,<display version>,<model>[,<key>=<value>]...
-    event,startup,55,eu,device=nightstand-screen,fw=v1.4,screen=800x480,caps=cardData+touch+lux
+    event,startup,55,eu,device=nightstand-screen,fw=v1.4,screen=800x480,board=crowpanel-7,caps=cardData+touch+lux
 
 `device=` says it is not a Nextion/Tasmota NSPanel, so it is never sent a TFT update. The first two fields stay
 the NSPanel protocol level it speaks, so add-ons that do not read the extra fields behave as before.
 """
 from dataclasses import dataclass, field
+import threading
 
 NSPANEL_MODELS = ("eu", "us-p", "us-l")
 CUSTOM = "custom"
@@ -38,6 +39,7 @@ class DeviceInfo:
     firmware: str = ""
     screen: str = ""
     caps: frozenset = field(default_factory=frozenset)
+    board: str = ""  # which board drew it (nightstand-screen: sunton-4.3, crowpanel-7, waveshare-7b)
 
     def supports(self, capability):
         return capability in self.caps
@@ -48,8 +50,14 @@ class DeviceInfo:
             parts.append(self.firmware)
         if self.screen:
             parts.append(self.screen)
+        if self.board:
+            parts.append(self.board)
         text = " ".join(parts)
         return f"{text} ({', '.join(sorted(self.caps))})" if self.caps else text
+
+    def as_dict(self):
+        return {"device": self.id, "firmware": self.firmware, "screen": self.screen, "board": self.board,
+                "caps": sorted(self.caps)}
 
 
 def parse_startup(fields):
@@ -63,4 +71,24 @@ def parse_startup(fields):
     if not values.get("device"):
         return None
     caps = frozenset(c for c in values.get("caps", "").split("+") if c)
-    return DeviceInfo(values["device"], values.get("fw", ""), values.get("screen", ""), caps)
+    return DeviceInfo(values["device"], values.get("fw", ""), values.get("screen", ""), caps, values.get("board", ""))
+
+
+# What each running panel's device last announced, by panel name, for the editor's preview (which runs in
+# another thread and draws a custom panel at its real size with its own board's code).
+_announced = {}
+_announced_lock = threading.Lock()
+
+
+def remember(panel_name, info):
+    with _announced_lock:
+        if info is None:
+            _announced.pop(panel_name, None)
+        else:
+            _announced[panel_name] = info
+
+
+def announced(panel_name):
+    """The DeviceInfo the panel's device last announced, or None."""
+    with _announced_lock:
+        return _announced.get(panel_name)

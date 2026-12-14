@@ -327,10 +327,64 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     assert.deepEqual([unknown.width, unknown.height], ['480px', '320px']);
     assert(unknown.notes.some(n => n.includes('Unknown panel model "xx"') && n.includes('EU')), unknown.notes.join(' | '));
     await page.locator('#preview-pane').screenshot({path: `${dir}/preview-unknown-model.png`});
-    const custom = await showModel('custom', 'cardEntities', 4);
-    assert.deepEqual([custom.width, custom.height], ['480px', '320px']);
-    assert(!custom.notes.some(n => n.includes('Unknown panel model')), custom.notes.join(' | '));
-    assert(custom.notes.some(n => n.includes('custom panel, drawn with the EU layout')), custom.notes.join(' | '));
+    // model custom (own firmware): the firmware's own UI code draws the page (frontend/nightstand, WebAssembly),
+    // at the board's real size, from the same commands; the device's announce picks the board.
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    let shots = 0;
+    await page.route('**/api/screenshot*', route => { shots += 1; return route.fulfill({contentType: 'image/png', body: PNG}); });
+    const customCard = ['entityUpd', 'Custom grid', ...nav, ...rows(4)].join('~');
+    const showCustom = async (device, access, width) => {
+      previewReply = {status: 200, body: {...previewReply.body, model: 'custom', device, access,
+        setup: ['dimmode~10~100~6371~~0', 'time~9:41 PM~', 'date~Monday'],
+        cards: [{iid: 'i', type: 'cardGrid', title: 'Custom grid', hidden: false, index: 0, commands: [customCard]}]}};
+      await page.locator('#preview-pane .pv-bar').evaluate(bar => { bar.dataset.old = '1'; });
+      await page.getByRole('button',{name:'Refresh preview',exact:true}).click();
+      await page.waitForFunction(w => { const c = document.querySelector('#preview-pane nspanel-screen-preview canvas');
+        return !document.querySelector('#preview-pane .pv-bar[data-old]') && document.querySelector('#preview-pane .pv-board') &&
+          c && c.width === w && document.querySelector('#preview-pane .nsp-caption')?.textContent.includes(`${w}\u00d7`); }, width);
+      return page.evaluate(() => {
+        const view = document.querySelector('#preview-pane nspanel-screen-preview'), canvas = view.querySelector('canvas');
+        const px = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        const colours = new Set(); for (let i = 0; i < px.length; i += 4 * 97) colours.add(px[i] << 16 | px[i + 1] << 8 | px[i + 2]);
+        return {size: [canvas.width, canvas.height], board: document.querySelector('#preview-pane .pv-board select').value,
+          colours: colours.size, shownWidth: canvas.getBoundingClientRect().width, lint: view.lint,
+          compare: !!view.querySelector('.nsp-compare'), notes: [...document.querySelectorAll('#preview-pane .pv-note')].map(n => n.textContent)};
+      });
+    };
+    let custom = await showCustom({device: 'nightstand-screen', firmware: 'v1', screen: '1024x600', board: '', caps: ['cardData']},
+      {board: null, screenshot: true}, 1024);
+    assert.deepEqual([custom.size, custom.board], [[1024, 600], 'waveshare-7b'], JSON.stringify(custom));
+    assert(custom.colours > 4, 'the page is drawn, not a blank canvas');
+    assert(custom.shownWidth <= 400, `scaled into the pane (${custom.shownWidth}px)`);
+    assert.deepEqual(custom.lint, []);
+    assert(custom.notes.some(n => n.includes('only board with the device') && n.includes('nightstand-screen v1 1024x600')), custom.notes.join(' | '));
+    await page.locator('#preview-pane').screenshot({path: `${dir}/preview-custom-7b.png`});
+    await page.getByRole('button',{name:'Compare with live screen',exact:true}).click();
+    await page.locator('#preview-pane .nsp-live img[src^="blob:"]').waitFor();
+    assert.equal(shots, 1);
+    assert.match(await page.locator('#preview-pane .nsp-live figcaption').innerText(), /^Live screen, /);
+    // A tap on the drawing is a tap on the panel: the element reports what the panel would send.
+    const sent = page.evaluate(() => new Promise(resolve => document.querySelector('#preview-pane nspanel-screen-preview')
+      .addEventListener('panel-event', e => resolve(e.detail.events), {once: true})));
+    const canvasBox = await page.locator('#preview-pane nspanel-screen-preview canvas').boundingBox();
+    await page.mouse.click(canvasBox.x + canvasBox.width * 0.05, canvasBox.y + canvasBox.height * 0.07);  // top-left nav tile
+    assert.deepEqual(await sent, ['event,buttonPress2,nav.prev,button']);
+    // 800x480 is two boards: a guess until picked; the pick is kept; panel_devices.yaml and the device's board= win.
+    custom = await showCustom({device: 'nightstand-screen', firmware: 'v1', screen: '800x480', board: '', caps: []}, {board: null, screenshot: false}, 800);
+    assert.deepEqual([custom.size, custom.board, custom.compare], [[800, 480], 'sunton-4.3', false]);
+    assert(custom.notes.some(n => n.includes('a guess for a 800x480 screen')), custom.notes.join(' | '));
+    assert(custom.notes.some(n => n.includes('panel_devices.yaml')), 'says how to set up the comparison');
+    await page.locator('#preview-pane .pv-board select').selectOption('crowpanel-7');
+    await page.waitForFunction(() => document.querySelector('#preview-pane .pv-note')?.textContent.includes('picked here'));
+    custom = await showCustom({device: 'nightstand-screen', screen: '800x480', board: '', caps: []}, {board: null, screenshot: false}, 800);
+    assert.equal(custom.board, 'crowpanel-7');
+    custom = await showCustom({device: 'nightstand-screen', screen: '800x480', board: '', caps: []}, {board: 'sunton-4.3', screenshot: false}, 800);
+    assert.equal(custom.board, 'sunton-4.3');
+    custom = await showCustom({device: 'nightstand-screen', screen: '1024x600', board: 'waveshare-7b', caps: []}, {board: 'sunton-4.3', screenshot: false}, 1024);
+    assert.deepEqual([custom.size, custom.board], [[1024, 600], 'waveshare-7b']);
+    custom = await showCustom(null, {board: null, screenshot: false}, 800);
+    assert(custom.notes.some(n => n.includes('has not announced itself')), custom.notes.join(' | '));
+    await page.locator('#preview-pane').screenshot({path: `${dir}/preview-custom-crowpanel.png`});
     // model custom (own firmware): no TFT updates or Tasmota buttons, and the gallery offers Data cards.
     await page.locator('details.panel-advanced').evaluate(d => { d.open = true; });
     const modelSelect = page.getByLabel('Panel model'), firstModel = await modelSelect.inputValue();

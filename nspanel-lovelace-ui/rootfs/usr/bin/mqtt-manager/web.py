@@ -2,12 +2,14 @@
 import base64
 import binascii
 import hmac
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 import os
 from pathlib import Path
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import yaml
@@ -17,6 +19,83 @@ from config_manager import CARD_TYPES, MAX_BYTES, ConfigError, ConfigStore, Conf
 FRONTEND = Path(__file__).with_name("frontend")
 PREVIEW_PORT = 8098
 PREVIEW_TOKEN_PATH = "/tmp/nspanel-preview.token"
+# The firmware's UI built for the browser (rgregg/nightstand-screen tools/web; see frontend/nightstand/README.md).
+NIGHTSTAND_DIR = FRONTEND / "nightstand"
+NIGHTSTAND_TYPES = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+                    ".wasm": "application/wasm", ".ttf": "font/ttf", ".json": "application/json; charset=utf-8",
+                    ".txt": "text/plain; charset=utf-8"}
+# Web access to panels that run their own firmware (model custom), for "Compare with live screen". A file of
+# its own, beside panels.yaml: the editor sends panels.yaml to the browser, and a device password must not go
+# there. Read only here, on each request; see DOCS.md "Compare with the live screen".
+DEVICES_FILE = os.environ.get("DEVICES_FILE", "/config/panel_devices.yaml")
+SCREENSHOT_MAX_BYTES = 8 * 1024 * 1024
+_HOST = re.compile(r"^[A-Za-z0-9.-]+(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?$")
+
+
+class DeviceAccessError(Exception):
+    def __init__(self, message, status):
+        super().__init__(message)
+        self.status = status
+
+
+def device_access(panel, path=None):
+    """The panel's entry in panel_devices.yaml ({} when there is none). Raises DeviceAccessError for a bad file."""
+    try:
+        text = Path(path or DEVICES_FILE).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeError):
+        raise DeviceAccessError("Unable to read panel_devices.yaml. Check add-on logs.", 500)
+    try:
+        data = yaml.safe_load(text) or {}
+    except yaml.YAMLError:
+        raise DeviceAccessError("panel_devices.yaml is not valid YAML.", 500)
+    entry = data.get(panel) if isinstance(data, dict) else None
+    return entry if isinstance(entry, dict) else {}
+
+
+def device_summary(panel, path=None):
+    """What the browser may know about a panel's device access: never the password."""
+    try:
+        entry = device_access(panel, path)
+    except DeviceAccessError as exc:
+        return {"board": None, "screenshot": False, "error": str(exc)}
+    board = entry.get("board")
+    return {"board": board if isinstance(board, str) else None,
+            "screenshot": bool(entry.get("host")) and bool(entry.get("password"))}
+
+
+def fetch_screenshot(panel, path=None, opener=None):
+    """The panel's live screen as the device's /screenshot returns it (a BMP), fetched with its admin password.
+
+    The device and password come only from panel_devices.yaml, never from the request."""
+    entry = device_access(panel, path)
+    host, password = entry.get("host"), entry.get("password")
+    if not host or not password:
+        raise DeviceAccessError(f"No host and password for panel '{panel}' in panel_devices.yaml.", 404)
+    host = str(host).strip()
+    if not _HOST.match(host):
+        raise DeviceAccessError(f"panel_devices.yaml: '{panel}' host must be a host name or address, with an optional :port.", 400)
+    url = f"http://{host}/screenshot"
+    if opener is None:
+        passwords = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        passwords.add_password(None, url, "admin", str(password))
+        opener = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(passwords),
+                                             urllib.request.HTTPBasicAuthHandler(passwords))
+    try:
+        with opener.open(url, timeout=20) as response:
+            body = response.read(SCREENSHOT_MAX_BYTES + 1)
+            kind = response.headers.get("Content-Type", "").split(";")[0].strip()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            raise DeviceAccessError(f"Panel '{panel}' refused the password in panel_devices.yaml.", 502)
+        raise DeviceAccessError(f"Panel '{panel}' answered {exc.code} for its screenshot.", 502)
+    except (OSError, ValueError) as exc:
+        logging.info("Screenshot of %s failed: %s", panel, exc)
+        raise DeviceAccessError(f"Could not reach panel '{panel}' at {host}.", 504)
+    if len(body) > SCREENSHOT_MAX_BYTES or kind not in ("image/bmp", "image/png", "image/jpeg"):
+        raise DeviceAccessError(f"Panel '{panel}' did not send an image.", 502)
+    return body, kind
 
 
 def icon_names():
@@ -45,7 +124,10 @@ def forward_backend(route, body):
 
 
 def forward_preview(body):
-    return forward_backend("/render", {"yaml": body.get("yaml"), "panel": body.get("panel")})
+    result = forward_backend("/render", {"yaml": body.get("yaml"), "panel": body.get("panel")})
+    if isinstance(result, dict) and result.get("model") == "custom" and result.get("panel"):
+        result["access"] = device_summary(result["panel"])
+    return result
 
 
 class PreviewUnavailable(Exception):
@@ -82,7 +164,7 @@ def handler_for(store, allowed_peer="172.30.32.2", credentials=None):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; object-src 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -119,6 +201,28 @@ def handler_for(store, allowed_peer="172.30.32.2", credentials=None):
                 except PreviewUnavailable as exc:
                     self.respond(exc.status, {"error": str(exc)})
                 return
+            if path == "/api/screenshot":
+                query = urllib.parse.parse_qs(self.path.partition("?")[2])
+                panel = (query.get("panel") or [""])[0]
+                try:
+                    if not panel or panel not in (parse_yaml(store.read()["yaml"]).get("nspanels") or {}):
+                        raise DeviceAccessError("Unknown panel.", 404)
+                    image, kind = fetch_screenshot(panel)
+                    self.respond(200, image, kind)
+                except DeviceAccessError as exc:
+                    self.respond(exc.status, {"error": str(exc)})
+                except (ConfigError, OSError, UnicodeError):
+                    self.respond(500, {"error": "Unable to read panels.yaml. Check add-on logs."})
+                return
+            if path.startswith("/nightstand/"):
+                name = path[len("/nightstand/"):]
+                file = NIGHTSTAND_DIR / name
+                kind = NIGHTSTAND_TYPES.get(file.suffix)
+                if not re.fullmatch(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?", name) or ".." in name or not kind or not file.is_file():
+                    self.respond(404, {"error": "Not found"})
+                    return
+                self.respond(200, file.read_bytes(), kind)
+                return
             if path == "/api/icons":
                 self.respond(200, {"icons": icon_names()})
                 return
@@ -137,6 +241,7 @@ def handler_for(store, allowed_peer="172.30.32.2", credentials=None):
                       "/icon-picker.js": ("icon-picker.js", "text/javascript; charset=utf-8"),
                       "/style.css": ("style.css", "text/css; charset=utf-8"),
                       "/preview.js": ("preview.js", "text/javascript; charset=utf-8"),
+                      "/screen-preview.js": ("screen-preview.js", "text/javascript; charset=utf-8"),
                       "/mdi.css": ("mdi.css", "text/css; charset=utf-8"),
                       "/layouts/eu.json": ("layouts/eu.json", "application/json; charset=utf-8"),
                       "/layouts/us-l.json": ("layouts/us-l.json", "application/json; charset=utf-8"),
