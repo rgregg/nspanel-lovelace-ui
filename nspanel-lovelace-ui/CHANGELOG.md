@@ -1,3 +1,7 @@
+## 4.8.13-rg.6
+
+- Web editor preview: `cardData` cards showed nothing (the card only sends changes and throttles resends, so the preview's second pass got no commands, and a deferred resend then failed in the log). The preview now starts each card like a page switch.
+
 ## 4.8.13-rg.5
 
 - Web editor preview of `model: custom` panels (nightstand-screen): drawn by the firmware's own UI code built for the browser (WebAssembly, `frontend/nightstand/`, pinned to the nightstand-screen commit in its `build-info.json`; `scripts/update_nightstand_preview.sh` refreshes it), at the panel's real size (800×480 or 1024×600) with its board's fonts, instead of the NSPanel EU layout. Works for unsaved edits. The board comes from the device's startup announce (new `board=` field), `panel_devices.yaml`, or a pick in the preview. A click on the drawing is a tap on the panel. NSPanel models are previewed as before.

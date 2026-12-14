@@ -214,6 +214,17 @@ class PreviewModelTests(unittest.TestCase):
         finally:
             device.remember('panel', None)
 
+    def test_data_cards_send_their_whole_page(self):
+        # cardData sends only what changed, and throttles: the preview's second render must still get everything.
+        card = ('      - type: cardData\n        title: Power\n        sections:\n          - type: stats\n'
+                '            entities:\n              - entity: light.interior_lights\n')
+        draft = DRAFT.replace('model: us-p', 'model: custom').replace('    cards:\n', '    cards:\n' + card)
+        result = self.render(draft)
+        self.assertEqual(result['errors'], [])
+        commands = result['cards'][0]['commands']
+        self.assertTrue(commands[0].startswith('entityUpd~Power~'), commands)
+        self.assertTrue(any(c.startswith('sectionUpd~0~stats~') for c in commands), commands)
+
     def test_missing_model_reports_the_add_on_default(self):
         result = self.render(DRAFT.replace('    model: us-p\n', ''))
         self.assertEqual(result['model'], 'eu')

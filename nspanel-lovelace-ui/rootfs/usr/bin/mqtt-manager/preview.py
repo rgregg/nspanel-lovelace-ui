@@ -42,6 +42,7 @@ class PreviewPanel:
         self.temp_unit = settings.get("temp_unit", "celsius")
         self.cards = {}
         self.hidden_cards = {}
+        self.current_card = None  # never shown: a card's deferred resend (cardData) does nothing
         self.navigate_keys = {}
 
     def searchCard(self, iid):
@@ -176,6 +177,8 @@ def render_preview(draft_yaml, panel_name=None, wait_seconds=2.0):
         _wait_for_entities(wanted, wait_seconds)
 
         for card in cards:
+            if hasattr(card, "invalidate"):
+                card.invalidate()  # like a page switch: cards that send only changes (cardData) send everything
             if _safe_render(card, errors):
                 result["cards"].append({"iid": card.iid, "type": card.type, "title": card.title,
                                         "hidden": card.hidden, "index": card.preview_index,
