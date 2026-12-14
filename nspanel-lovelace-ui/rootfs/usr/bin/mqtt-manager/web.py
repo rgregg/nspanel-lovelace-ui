@@ -80,8 +80,9 @@ def fetch_screenshot(panel, path=None, opener=None):
     if opener is None:
         passwords = urllib.request.HTTPPasswordMgrWithDefaultRealm()
         passwords.add_password(None, url, "admin", str(password))
-        opener = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(passwords),
-                                             urllib.request.HTTPBasicAuthHandler(passwords))
+        # Digest only (what the firmware asks for): a Basic challenge from whatever answers at that address
+        # would get the password in clear text.
+        opener = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(passwords))
     try:
         with opener.open(url, timeout=20) as response:
             body = response.read(SCREENSHOT_MAX_BYTES + 1)
