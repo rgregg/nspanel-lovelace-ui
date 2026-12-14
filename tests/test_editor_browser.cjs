@@ -20,6 +20,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
       {entity_id: 'light.desk_lamp', name: 'Desk Lamp', domain: 'light', state: 'on', unit: '', icon: ''},
       {entity_id: 'light.ceiling', name: 'Ceiling', domain: 'light'},
       {entity_id: 'climate.hall', name: 'Hall thermostat', domain: 'climate'}]}};
+    const goodEntities = entityReply;
     const entityCommand = ['entityUpd', 'Lights', ...Array(12).fill(''), 'light', 'i1', '', '65535', 'Ceiling', '1'].join('~');
     let thumbDelay = 0;
     await page.route('**/api/thumbnails', async route => { if (thumbDelay) await new Promise(r => setTimeout(r, thumbDelay)); await route.fulfill({contentType: 'application/json', body: JSON.stringify({thumbnails: {
@@ -624,6 +625,59 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.getByLabel('TFT firmware updates').waitFor();
     assert(await page.locator('#settings-sheet details.panel-buttons').isVisible(), 'buttons back for an NSPanel model');
     await closeSettings();
+    entityReply = goodEntities;
+    await page.evaluate(async () => { await EntityPicker.loadEntities(true); await loadEntityInfo(); });
+    // cardData, edited visually: layout pictures with numbered places, numbered section cards, item rows that open
+    // in place (thresholds, sparkline), alert rules, and sections added, moved and removed (with Undo).
+    await page.evaluate(() => {
+      config.nspanels.labwall = {model: 'custom', cards: [{type: 'cardData', title: 'Servers', layout: 'top-bottom', sections: [
+        {type: 'stats', columns: 4, entities: [{entity: 'light.desk_lamp', name: 'UPS load', thresholds: {warning: 60, critical: 85}}]},
+        {type: 'status', title: 'Services', entities: [{entity: 'light.ceiling'}]},
+        {type: 'alerts', title: 'Problems', rules: [{entity: 'light.desk_lamp', state: 'on', severity: 'serious', title: 'Nightly backup failed'}]}]}]};
+      selected = 'labwall'; selectedCard = {key: 'cards', index: 0}; changed(); render();
+    });
+    const labwall = () => page.evaluate(() => JSON.parse(JSON.stringify(config.nspanels.labwall.cards[0])));
+    const before = await labwall();
+    await page.getByRole('radiogroup', {name: 'Layout'}).waitFor();
+    assert.deepEqual(await labwall(), before, 'opening a data page changes nothing');
+    assert.equal(await page.getByRole('radio', {name: /^Top and bottom/}).getAttribute('aria-checked'), 'true');
+    assert.deepEqual(await page.locator('.dsec .num').allInnerTexts(), ['1', '2', '3']);
+    assert.deepEqual(await page.locator('.dsec h4').allInnerTexts(), ['Stat tiles', 'Services', 'Problems']);
+    await page.getByRole('radio', {name: /^Grid/}).click();
+    assert.equal((await labwall()).layout, 'grid');
+    assert.deepEqual(await page.locator('.layout-tile.on .lpic span:not(.vacant)').allInnerTexts(), ['1', '2', '3'], 'the grid picture numbers the three sections');
+    assert.equal(await page.locator('.layout-tile.on .lpic span.vacant').count(), 1);
+    // An item: its row, then its options in place.
+    const statsRow = page.locator('.dsec').first().locator('.erow', {hasText: 'UPS load'});
+    await statsRow.locator('.estate', {hasText: 'on'}).waitFor();
+    await statsRow.locator('.eline').click();
+    await page.locator('.dsec').first().getByLabel('Critical').fill('90'); await page.locator('.dsec').first().getByLabel('Critical').press('Tab');
+    await page.locator('.dsec').first().getByLabel('Bad when low').check();
+    await page.locator('.dsec').first().getByLabel('Sparkline').selectOption({label: 'Last 7 days'});
+    let item = (await labwall()).sections[0].entities[0];
+    assert.deepEqual([item.thresholds, item.trend], [{warning: 60, critical: 90, below: true}, '7d']);
+    // Alert rules: the row says when it is active; a new rule comes from the inline search.
+    const rules = page.locator('.dsec').nth(2);
+    await rules.locator('.erow', {hasText: 'Nightly backup failed'}).locator('.estate', {hasText: 'Active now'}).waitFor();
+    await rules.getByRole('button', {name: 'Add rule', exact: true}).click();
+    const ruleSearch = rules.getByRole('combobox', {name: 'Search entities to add'});
+    await ruleSearch.fill('ceiling'); await rules.locator('.picker-option', {hasText: 'Ceiling'}).waitFor(); await ruleSearch.press('Enter');
+    assert.deepEqual((await labwall()).sections[2].rules[1], {entity: 'light.ceiling'});
+    await page.keyboard.press('Escape');
+    // Sections: move, add (up to four), remove with Undo.
+    await page.getByRole('button', {name: 'Section 2 actions'}).click();
+    await page.getByRole('menuitem', {name: 'Move earlier'}).click();
+    assert.deepEqual((await labwall()).sections.map(x => x.type), ['status', 'stats', 'alerts']);
+    await page.getByRole('button', {name: 'Add section'}).click();
+    await page.getByRole('menuitem', {name: 'Trend'}).click();
+    assert.deepEqual((await labwall()).sections[3], {type: 'trend', entity: ''});
+    assert.equal(await page.getByRole('button', {name: 'Add section'}).isDisabled(), true, 'at most four sections');
+    await page.getByRole('button', {name: 'Section 4 actions'}).click();
+    await page.getByRole('menuitem', {name: 'Remove section'}).click();
+    assert.equal((await labwall()).sections.length, 3);
+    await page.locator('#toast').getByRole('button', {name: 'Undo'}).click();
+    assert.equal((await labwall()).sections.length, 4, 'Undo brings the section back');
+    await page.evaluate(() => { delete config.nspanels.labwall; selected = Object.keys(config.nspanels)[0]; selectedCard = 'saver'; changed(); render(); });
     // Narrow: no preview column; the Preview button opens it as a bottom sheet, Escape closes it.
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.locator('#preview-pane').isVisible(), false, 'no preview column when narrow');
@@ -643,6 +697,6 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('#preview-pane').waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log('Screenshots: ' + dir);
-    console.log('Browser smoke passed: entity rows (state, missing entity, open in place, inline search, places), screen YAML, load (first page), screen tabs, filmstrip (thumbnails, keys, page menu, drag, compact, undo/redo), save states, unchanged save keeps the file, save errors, Ctrl+S, edit, save, backup, AppDaemon import, merge, visual editor, screen settings sheet, per-model preview (eu, us-l, us-p, custom) incl. thermostat, notices for pages a screen cannot draw (stale, not supported, no capability) and the fix, When idle choices, model custom settings, mobile layout; no page errors.');
+    console.log('Browser smoke passed: entity rows (state, missing entity, open in place, inline search, places), screen YAML, load (first page), screen tabs, filmstrip (thumbnails, keys, page menu, drag, compact, undo/redo), save states, unchanged save keeps the file, save errors, Ctrl+S, edit, save, backup, AppDaemon import, merge, visual editor, screen settings sheet, per-model preview (eu, us-l, us-p, custom) incl. thermostat, notices for pages a screen cannot draw (stale, not supported, no capability) and the fix, When idle choices, visual cardData editor (layout pictures, sections, items, thresholds, rules), model custom settings, mobile layout; no page errors.');
   } finally {if(browser) await browser.close(); server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

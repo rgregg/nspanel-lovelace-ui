@@ -1,3 +1,7 @@
+## 4.8.13-rg.11
+
+- Web editor, step 5 of 5: `cardData` pages are edited visually. The layout is a row of pictures with numbered places, and the sections are cards numbered to match, so you can see where each one lands. Section items are rows with their live value, coloured by level; open a row to set its entity, name, icon, value, unit, line under it, decimals, sparkline and thresholds (warning, serious, critical, bad when low). Problems sections list their rules ("light.x is on", severity, active now) with entity, state or template, severity, text and footer lines. Sections can be added (up to four), moved, retyped and removed with Undo. Every option keeps its `panels.yaml` name, and each section and item still has its Advanced JSON box.
+
 ## 4.8.13-rg.10
 
 - Web editor, step 4 of 5: pages a screen can't draw are marked instead of previewed. The preview shows a notice rather than another page, the filmstrip tile gets a warning sign, and the editor says what the screen shows instead and offers a fix (**Use "screensaver"**, or **Change page type**). Nothing in the editor lists page types: for `model: custom` panels it asks the firmware's own UI code (a page it never builds leaves the previous page on screen, or it shows its "not supported" notice), and data pages need the `cardData` capability the device announces. Today this catches `screensaver2`/`screensaver3` and Media pages on nightstand-screen.

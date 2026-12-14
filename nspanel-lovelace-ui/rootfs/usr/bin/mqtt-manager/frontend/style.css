@@ -326,3 +326,20 @@ nspanel-screen-preview{display:block}
 .idle-mode>.mdi{font-size:20px;color:var(--text2)}.idle-mode.on>.mdi{color:var(--primary)}
 .idle-mode b{display:block;font-weight:500;font-size:14px}.idle-mode small{display:block;color:var(--text2);font-size:12px;margin-top:2px;line-height:1.35}
 @media(max-width:700px){.idle-modes{grid-template-columns:1fr}}
+/* cardData: layout pictures with numbered places, and numbered section cards. */
+.layouts{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 8px}
+.layout-tile{flex-direction:column;gap:6px;min-height:0;padding:8px 10px;border:1px solid var(--divider);border-radius:10px;color:var(--text);font-weight:400;font-size:12px}
+.layout-tile.on{border-color:var(--primary);background:var(--primary-soft);color:var(--primary)}
+.lpic{display:grid;gap:3px;width:76px;height:46px}
+.lpic span{display:grid;place-items:center;border:1px solid var(--text2);border-radius:3px;font-size:10px;line-height:1;color:var(--text2)}
+.layout-tile.on .lpic span{border-color:var(--primary);color:var(--primary)}.lpic span.vacant{border-style:dashed;color:transparent}
+.dsec{border:1px solid var(--divider);border-radius:12px;padding:4px 14px 12px;margin-top:12px}
+.dsec-head{display:flex;align-items:center;gap:10px;min-height:48px}.dsec-head .grow{flex:1}.dsec-head h4{margin:0;font-size:15px;font-weight:500}
+.dsec-head>.mdi{color:var(--text2);font-size:18px}.dsec-head .dtype{color:var(--text2);font-size:13px}
+.dsec .num{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--primary);color:var(--on-primary);font-size:13px;font-weight:500}
+.dsec .section-title{margin-top:6px}
+.thresholds{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;border:0;padding:0;margin:0}.thresholds legend{padding:0;margin-bottom:4px;font-size:12px;color:var(--text2)}
+.thresholds label:not(.check){width:110px}.thresholds .hint{flex-basis:100%;margin:0}
+.badge.lvl-ok,.estate.lvl-ok{color:var(--success)}.badge.lvl-warning,.estate.lvl-warning{color:var(--warning-text)}
+.badge.lvl-serious,.estate.lvl-serious{color:#e8710a}.badge.lvl-critical,.estate.lvl-critical{color:var(--error)}
+.estate.lvl-ok,.estate.lvl-warning,.estate.lvl-serious,.estate.lvl-critical{font-weight:500}

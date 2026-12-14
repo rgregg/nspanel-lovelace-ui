@@ -257,8 +257,10 @@ function dragRow(row, handle, list, index, onMove) {
   };
 }
 let searchFor = null;  // the entity list whose inline search is open
-function entities(parent, card, title = "Entities", {slots = true} = {}) {
-  const panel = config.nspanels[selected], list = card.entities || [];
+// Options for other kinds of rows (cardData items and alert rules): `key` is the list's key in `card`, `noun`
+// names a row in labels, `facts(item)` describes a row and `fields(more, item)` fills an open one.
+function entities(parent, card, title = "Entities", {slots = true, key = "entities", noun = "entity", facts: factsOf, fields: fieldsOf, domains, adds} = {}) {
+  const panel = config.nspanels[selected], list = card[key] || [];
   const head = element("div", undefined, "section-title"), count = element("span", undefined, "count");
   head.append(element("h3", title), element("span", undefined, "grow"), count); parent.append(head);
   const warn = element("div", undefined, "inline-warn"); warn.hidden = true; parent.append(warn);
@@ -272,25 +274,26 @@ function entities(parent, card, title = "Entities", {slots = true} = {}) {
     count.dataset.used = used;
   });
   const rows = element("div", undefined, "list"); rows.setAttribute("role", "list"); parent.append(rows);
-  const moveEntity = (from, to) => { if (EditorModel.moveItem(card.entities, from, to) !== from || from === to) { changed(); render(); } };
+  const moveEntity = (from, to) => { if (EditorModel.moveItem(card[key], from, to) !== from || from === to) { changed(); render(); } };
   for (const [index, entity] of list.entries()) {
-    const facts = rowFacts(panel, entity), open = openRows.has(entity);
+    const facts = factsOf ? factsOf(entity) : rowFacts(panel, entity), open = openRows.has(entity);
     const row = element("div", undefined, `entity-row erow${open ? " open" : ""}`); row.setAttribute("role", "listitem");
     const line = element("div", undefined, "eline"); line.tabIndex = 0; line.setAttribute("role", "button");
     line.setAttribute("aria-expanded", String(open)); line.setAttribute("aria-label", `${facts.name}, ${facts.sub}${facts.state ? `, ${facts.state}` : ""}. ${open ? "Close" : "Edit"}`);
     const handle = element("span", undefined, "drag-handle mdi mdi-drag-vertical"); handle.title = "Drag to reorder"; handle.setAttribute("aria-hidden", "true"); handle.draggable = true;
-    const badge = element("span", undefined, `badge${facts.on ? " on" : ""}${facts.missing ? " bad" : ""}${facts.link ? " link" : ""}`); badge.append(mdi(facts.icon));
+    const badge = element("span", undefined, `badge${facts.on ? " on" : ""}${facts.missing ? " bad" : ""}${facts.link ? " link" : ""}${facts.level ? ` ${facts.level}` : ""}`); badge.append(mdi(facts.icon));
     const text = element("div", undefined, "etext"); text.append(element("div", facts.name), element("div", facts.sub, "s"));
-    line.append(handle, badge, text, element("span", facts.state, "estate"), mdi(open ? "chevron-up" : "chevron-down", "chev"));
+    line.append(handle, badge, text, element("span", facts.state, `estate${facts.level ? ` ${facts.level}` : ""}`), mdi(open ? "chevron-up" : "chevron-down", "chev"));
     const toggle = () => { if (openRows.has(entity)) openRows.delete(entity); else openRows.add(entity); render(); };
     line.onclick = event => { if (event.target !== handle) toggle(); };
     line.onkeydown = event => { if ((event.key === "Enter" || event.key === " ") && event.target === line) { event.preventDefault(); toggle(); } };
-    dragRow(row, handle, card.entities, index, moveEntity);
+    dragRow(row, handle, card[key], index, moveEntity);
     row.append(line);
     if (facts.missing) row.append(element("p", `${entity.entity} is not in Home Assistant. Check the entity id, or choose another.`, "err row-err"));
     if (open) {
       const more = element("div", undefined, "emore");
-      if (facts.link) {
+      if (fieldsOf) fieldsOf(more, entity);
+      else if (facts.link) {
         const label = element("label", "Opens page");
         label.append(cardLinkSelect(panel, card, entity.entity, "Opens page", (value, target) => {
           if (value) pendingLinks.delete(entity);
@@ -300,6 +303,7 @@ function entities(parent, card, title = "Entities", {slots = true} = {}) {
         }));
         more.append(label);
       } else entityField(more, entity, "entity", "Entity", EditorModel.domainsFor(card.type));
+      if (!fieldsOf) {
       field(more, entity, "name", "Display name");
       const iconLabel = element("div", undefined, "icon-label"); iconLabel.append(element("span", "Icon"));
       iconLabel.append(IconPicker.field({value: entity.icon, label: "Icon", onChange: value => { setOrDelete(entity, "icon", value); render(); }}));
@@ -307,11 +311,12 @@ function entities(parent, card, title = "Entities", {slots = true} = {}) {
       colorLabel.append(colorField(entity.color, value => { setOrDelete(entity, "color", value); render(); }));
       more.append(iconLabel, colorLabel);
       const extra = element("div", undefined, "wide"); advanced(extra, entity, "Advanced (per-state color, state filters...)"); more.append(extra);
+      }
       const actions = element("div", undefined, "actions");
-      const up = iconButton("arrow-up", "Move entity up", () => moveEntity(index, index - 1)), down = iconButton("arrow-down", "Move entity down", () => moveEntity(index, index + 1));
+      const up = iconButton("arrow-up", `Move ${noun} up`, () => moveEntity(index, index - 1)), down = iconButton("arrow-down", `Move ${noun} down`, () => moveEntity(index, index + 1));
       up.disabled = index === 0; down.disabled = index === list.length - 1;
-      const remove = action("Remove", () => { card.entities.splice(index, 1); changed(); render(); toast(`${facts.name} removed.`, {actionLabel: "Undo", onAction: undo}); }, "btn danger");
-      remove.setAttribute("aria-label", "Remove entity");
+      const remove = action("Remove", () => { card[key].splice(index, 1); changed(); render(); toast(`${facts.name} removed.`, {actionLabel: "Undo", onAction: undo}); }, "btn danger");
+      remove.setAttribute("aria-label", `Remove ${noun}`);
       actions.append(up, down, remove); more.append(actions); row.append(more);
     }
     rows.append(row);
@@ -321,10 +326,10 @@ function entities(parent, card, title = "Entities", {slots = true} = {}) {
   if (searchFor === card) {
     const box = element("div", undefined, "search");
     let added = false;  // one entity per search box: the redraw that follows makes a fresh one
-    const picker = EntityPicker.create({value: "", domains: EditorModel.domainsFor(card.type), label: "Search entities to add", listOnFocus: false, onChange: value => {
+    const picker = EntityPicker.create({value: "", domains: domains !== undefined ? domains : EditorModel.domainsFor(card.type), label: "Search entities to add", listOnFocus: false, onChange: value => {
       if (!value.trim() || added) return;
       added = true;
-      (card.entities ||= []).push({entity: value.trim()}); changed(); render();
+      (card[key] ||= []).push(adds ? adds(value.trim()) : {entity: value.trim()}); changed(); render();
       const next = document.querySelector(".adder .picker input"); next?.focus();
     }});
     const input = picker.querySelector("input");
@@ -333,13 +338,13 @@ function entities(parent, card, title = "Entities", {slots = true} = {}) {
     const linkInstead = element("button", undefined, "btn"); linkInstead.type = "button"; linkInstead.append(mdi("arrow-right-bold-box-outline"), "Add a link to another page instead");
     linkInstead.onclick = () => { const entity = {entity: ""}; pendingLinks.add(entity); openRows.add(entity); (card.entities ||= []).push(entity); searchFor = null; changed(); render(); };
     const done = element("button", "Done", "btn"); done.type = "button"; done.onclick = () => { searchFor = null; render(); };
-    const tools = element("div", undefined, "search-tools"); tools.append(linkInstead, done);
+    const tools = element("div", undefined, "search-tools"); if (key === "entities" && !fieldsOf) tools.append(linkInstead); tools.append(done);
     adder.append(box, tools);
     requestAnimationFrame(() => { if (!adder.contains(document.activeElement)) input.focus(); });
   } else {
     const add = element("button", undefined, "addline"); add.type = "button";
     const plus = element("span", undefined, "badge"); plus.append(mdi("plus"));
-    add.append(plus, element("span", "Add entity")); add.setAttribute("aria-label", "Add entity");
+    const addText = `Add ${noun}`; add.append(plus, element("span", addText)); add.setAttribute("aria-label", addText);
     add.onclick = () => { searchFor = card; render(); };
     adder.append(add);
   }
@@ -478,6 +483,11 @@ function cardEditor(view, panel) {
   const box = element("article", undefined, "card page-card");
   pageHeader(box, panel, selectedCard);
   box.append(cantSlot());
+  if (card.type === "cardData" && window.DataEditor) {
+    DataEditor.render(box, panel, card);
+    advanced(box, card, "Advanced (all card options as JSON)");
+    view.append(box); return;
+  }
   const fields = element("div", undefined, "fields");
   const info = CARD_INFO[card.type];
   // A card type we do not know keeps the generic fields; known types show only what they use.

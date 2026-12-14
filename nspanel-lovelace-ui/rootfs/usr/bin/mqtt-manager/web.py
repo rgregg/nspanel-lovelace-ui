@@ -241,6 +241,7 @@ def handler_for(store, allowed_peer="172.30.32.2", credentials=None):
                 return
             assets = {"/": ("index.html", "text/html; charset=utf-8"),
                       "/editor.js": ("editor.js", "text/javascript; charset=utf-8"),
+                      "/data-editor.js": ("data-editor.js", "text/javascript; charset=utf-8"),
                       "/editor-model.js": ("editor-model.js", "text/javascript; charset=utf-8"),
                       "/card-info.js": ("card-info.js", "text/javascript; charset=utf-8"),
                       "/entity-picker.js": ("entity-picker.js", "text/javascript; charset=utf-8"),
