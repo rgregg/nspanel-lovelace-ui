@@ -205,15 +205,21 @@ class HistoryTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    def config(self, card):
+    def config(self, card, model='custom'):
         return {'nspanels': {'wall': {'panelRecvTopic': 'tele/wall/RESULT', 'panelSendTopic': 'cmnd/wall/CustomSend',
-                                      'locale': 'en_US', 'timeFormat': '%H:%M', 'dateFormat': '%d.%m',
+                                      'model': model, 'locale': 'en_US', 'timeFormat': '%H:%M', 'dateFormat': '%d.%m',
                                       'screensaver': {}, 'cards': [card]}}}
 
     def test_valid_data_card(self):
         card = {'type': 'cardData', 'layout': 'grid', 'sections': [
             {'type': 'trend', 'entity': 'sensor.x'}, {'type': 'alerts', 'rules': [{'entity': 'binary_sensor.y'}]}]}
         config_manager.validate(self.config(card))
+
+    def test_data_card_needs_model_custom(self):
+        card = {'type': 'cardData', 'sections': [{'type': 'trend', 'entity': 'sensor.x'}]}
+        for model in ('eu', 'us-p', 'us-l'):
+            with self.subTest(model=model), self.assertRaisesRegex(config_manager.ConfigError, 'model custom'):
+                config_manager.validate(self.config(card, model))
 
     def test_invalid_data_cards(self):
         for card in ({'type': 'cardData'}, {'type': 'cardData', 'layout': 'diagonal', 'sections': [{'type': 'stats'}]},

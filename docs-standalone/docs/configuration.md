@@ -30,7 +30,7 @@ key | required | type | default | description
 `timeZone` | recommended | string | from top-level `timeZone` | Time zone for clock.
 `timeFormat` | yes | string | none | Python `strftime` format.
 `dateFormat` | yes | string | none | Babel date format (example: `full`, `medium`).
-`model` | optional | string | `eu` | Panel model (`eu`, `us-p`, `us-l`).
+`model` | optional | string | `eu` | Panel model: an NSPanel (`eu`, `us-p`, `us-l`), or `custom` for a panel running its own firmware (see [Custom-firmware panels](#custom-firmware-panels)).
 `temp_unit` | optional | string | `celsius` | Thermostat card unit (`celsius` or `fahrenheit`).
 `sleepTimeout` | optional | int | `20` | Seconds before screensaver.
 `sleepBrightness` | optional | int, entity_id, or schedule | `10` | Screensaver brightness.
@@ -84,6 +84,41 @@ Beside the card editor, the preview draws the card you are editing (or the scree
 - **How accurate it is:** the text, icons, colors and values are exactly what the add-on would send to the panel, because the preview runs the same card code. Positions and sizes come from the panel's display project. Fonts and the on/off switch are drawn approximately, so text may wrap or clip slightly differently on the real screen.
 - **Nothing is sent to the panel.** Entities that appear only in an unsaved draft are subscribed in Home Assistant until the add-on restarts.
 - If the preview says the service is not running yet, wait for the add-on to finish starting and press **Refresh**.
+
+## Custom-firmware panels
+
+Some screens run their own firmware and speak the same protocol over MQTT, for example
+[nightstand-screen](https://github.com/rgregg/nightstand-screen) on ESP32 touch screens. Set `model: custom` for them:
+
+```yaml
+nspanels:
+  lab_wall:
+    panelRecvTopic: tele/lab_wall/RESULT
+    panelSendTopic: cmnd/lab_wall/CustomSend
+    model: custom
+```
+
+What the model decides:
+
+| | `eu`, `us-p`, `us-l` | `custom` |
+|---|---|---|
+| Page layout | per model | landscape, like `eu` |
+| TFT firmware updates (`updateMode`, `displayURL-*`, `displayFirmwareVersion`) | yes | never; the settings are ignored |
+| `buttons` (sets up Tasmota) | yes | not allowed |
+| `cardData` cards | not allowed (a Nextion has no such page) | yes |
+
+A custom-firmware device announces itself in its startup event with extra `key=value` fields after the usual
+display version and model, which stay the NSPanel protocol level it speaks:
+
+```
+event,startup,55,eu,device=nightstand-screen,fw=v1.4,screen=800x480,caps=cardData+touch+lux
+```
+
+`device` says it is not a Nextion NSPanel; `fw` is its firmware version, `screen` its size in pixels and `caps` what it
+can do (`cardData`, `touch`, `lux` for a light sensor that sets the backlight under the add-on's brightness,
+`voice`). The add-on logs the announcement, and never offers a TFT update to a device that announces itself, even
+when its panel still says `eu`. A real NSPanel sends no extra fields. The log warns when a `custom` panel's device
+does not announce itself, or does not list `cardData` while the panel has a `cardData` card.
 
 ## TFT firmware updates (4.8.1+)
 

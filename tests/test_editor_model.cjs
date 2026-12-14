@@ -138,3 +138,13 @@ assert.equal(M.colorHex([256, 0, 0]), null);
 assert.equal(M.colorHex([1, 2]), null);
 assert.deepEqual(M.colorValue('#ffcc00'), [255, 204, 0]);
 console.log('colour ok');
+
+assert.deepEqual(M.PANEL_MODELS.map(([value]) => value), ['eu', 'us-p', 'us-l', 'custom']);
+assert.equal(M.isCustomModel({model: 'custom'}), true);
+assert.equal(M.isCustomModel({}), false);
+for (const type of TYPES) {
+  assert.equal(M.cardTypeAllowed({model: 'custom'}, type), true, type);
+  assert.equal(M.cardTypeAllowed({model: 'eu'}, type), type !== 'cardData', type);
+  assert.equal(M.cardTypeAllowed({}, type), type !== 'cardData', type);
+}
+console.log('device types ok');

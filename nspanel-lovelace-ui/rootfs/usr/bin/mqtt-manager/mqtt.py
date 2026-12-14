@@ -6,6 +6,7 @@ import time
 import json
 import threading
 import buttons
+import device
 
 
 class MqttManager:
@@ -59,7 +60,7 @@ class MqttManager:
                     queue.put(("MQTT:", "event,renderCurrentPage"))
             else:
                 logging.error("Failed to subscribe to panel topic '%s' (result=%s)", topic, result)
-            if "buttons" in settings_panel and not self.settings.get("use_ha_api"):
+            if "buttons" in settings_panel and not self.settings.get("use_ha_api") and not device.is_custom(settings_panel):
                 stat = buttons.stat_topic(topic)
                 if stat is None:
                     logging.warning("Button events need a panelRecvTopic like tele/<name>/RESULT (got '%s')", topic)

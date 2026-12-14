@@ -92,7 +92,8 @@
     } catch (error) { thumbnails = {}; }  // no thumbnails: tiles fall back to a sketch
     return thumbnails;
   }
-  async function choose(currentType) {
+  // panel: the panel the card is for; card types its device cannot show are left out (Data needs model custom).
+  async function choose(currentType, panel) {
     const dialog = $("card-gallery"), grid = $("gallery-grid");
     grid.replaceChildren(); grid.append(element("p", "Loading card types..."));
     return new Promise(resolve => {
@@ -106,6 +107,7 @@
         if (finished) return;
         grid.replaceChildren();
         for (const [type, info] of Object.entries(window.CARD_INFO)) {
+          if (type !== currentType && !window.EditorModel.cardTypeAllowed(panel, type)) continue;
           const tile = element("button", undefined, "gallery-tile");
           tile.type = "button"; tile.setAttribute("aria-pressed", String(type === currentType));
           tile.append(framed(real[type]?.cloneNode(true) || sketch(type)), element("strong", info.label), element("span", info.summary));

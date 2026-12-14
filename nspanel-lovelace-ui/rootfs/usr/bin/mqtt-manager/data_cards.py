@@ -1,8 +1,7 @@
 """cardData: read-only data pages (stat tiles, status lists, trends, gauges, problems).
 
-For panels that draw their own pages from these messages (the nightstand-screen ESP32 firmware, which
-reports itself as an NSPanel). A Nextion NSPanel has no cardData page; it is never sent one unless a
-panel's config asks for it. Wire format (fields separated by ~):
+For panels that draw their own pages from these messages: `model: custom`, such as the nightstand-screen
+ESP32 firmware. A Nextion NSPanel has no cardData page; card_factory skips one on an NSPanel model. Wire format (fields separated by ~):
 
     pageType~cardData
     entityUpd~<title>~<prev nav, 6 fields>~<next nav, 6 fields>~<layout>~<page>~<pages>

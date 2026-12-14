@@ -21,7 +21,7 @@
         {key: "pin", label: "PIN", kind: "text"}, ...NAV]},
     cardPower: {label: "Power", summary: "Energy flow between the grid, solar, your home and a battery.",
       fields: NAV, ...LIST},
-    cardData: {label: "Data (ESP32 screens)", summary: "Read-only data page for the nightstand-screen firmware: stat tiles, status lists, trends, gauges and problems. Set its sections under Advanced.",
+    cardData: {label: "Data (custom firmware)", summary: "Read-only data page for panels with model custom (their own firmware, such as nightstand-screen): stat tiles, status lists, trends, gauges and problems. Set its sections under Advanced.",
       fields: [{key: "layout", label: "Layout", kind: "select", options: ["full", "top-bottom", "columns", "columns-60", "grid"]}, ...NAV]},
     cardQR: {label: "QR code", summary: "Shows a QR code, for example your guest Wi-Fi.",
       fields: [{key: "qrCode", label: "QR code text or link", kind: "text"}, ...NAV], entityList: true, listLabel: "Lines under the code"},

@@ -27,6 +27,12 @@
     if (on) return modes.includes(mode) ? modes : [...modes, mode];
     return modes.filter(m => m !== mode);
   }
+  // Panel models: the three NSPanels, and custom (a panel running its own firmware, which announces itself).
+  const PANEL_MODELS = [["eu", "eu"], ["us-p", "us-p"], ["us-l", "us-l"], ["custom", "custom (own firmware)"]];
+  // Card types a Nextion NSPanel has no page for.
+  const CUSTOM_ONLY_CARDS = new Set(["cardData"]);
+  function isCustomModel(panel) { return panel?.model === "custom"; }
+  function cardTypeAllowed(panel, type) { return !CUSTOM_ONLY_CARDS.has(type) || isCustomModel(panel); }
   function newPanel(name) {
     return {panelRecvTopic: `tele/${name}/RESULT`, panelSendTopic: `cmnd/${name}/CustomSend`, model: "us-p",
       locale: "en_US", timeZone: "Europe/Berlin", timeFormat: "%H:%M", dateFormat: "full", cards: [], screensaver: {entities: []}};
@@ -153,7 +159,7 @@
     if (!action.service && !action.entity) delete entry[gesture]; else entry[gesture] = action;
   }
 
-  const api = {validPanelName, renamePanel, toggleMode, newPanel, cardList, moveCard, setHidden, addCard, deleteCard, domainsFor,
+  const api = {validPanelName, PANEL_MODELS, isCustomModel, cardTypeAllowed, renamePanel, toggleMode, newPanel, cardList, moveCard, setHidden, addCard, deleteCard, domainsFor,
     iconName, iconValue, colorHex, colorValue, filterIcons, linkKey, linkTargets, ensureKey, moveItem, dropIndex,
     GESTURES, servicesFor, defaultService, buttonMode, setButtonMode, buttonAction, setButtonAction};
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.EditorModel = api;

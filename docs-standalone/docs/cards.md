@@ -10,7 +10,7 @@
 - `cardThermo`
 - `cardAlarm`
 - `cardUnlock`
-- `cardData` (ESP32 screens only, see below)
+- `cardData` (panels with `model: custom` only, see below)
 
 ## Common card keys
 
@@ -148,11 +148,13 @@ hiddenCards:
       - entity: switch.maintenance_mode
 ```
 
-## `cardData` (ESP32 screens)
+## `cardData` (custom-firmware panels)
 
-A read-only data page for panels running the [nightstand-screen](https://github.com/rgregg/nightstand-screen)
-ESP32 firmware (for example a 7" wall screen in a server room). A Nextion NSPanel has no such page: do not give
-one a `cardData`. The page is a header strip (title, page dots, a problem badge, the clock) over up to four
+A read-only data page for panels with `model: custom` (see
+[Custom-firmware panels](configuration.md#custom-firmware-panels)), such as the
+[nightstand-screen](https://github.com/rgregg/nightstand-screen) ESP32 firmware (for example a 7" wall screen in a
+server room). A Nextion NSPanel has no such page, so the editor refuses a `cardData` on an NSPanel model and the
+add-on skips it. The page is a header strip (title, page dots, a problem badge, the clock) over up to four
 **sections**. Every value is formatted here and every colour level chosen here; the screen only lays out and
 draws. Nothing on it is touchable but the badge (opens the card holding the problems list) and the swipe
 between cards.

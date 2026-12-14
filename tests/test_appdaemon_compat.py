@@ -47,6 +47,8 @@ def load_panel():
     panel.sendTopic = 'cmnd/test/CustomSend'
     panel.name = 'test'
     panel.use_ha_api = False
+    panel.device = None
+    panel._device_checked = False
     return module, panel
 
 

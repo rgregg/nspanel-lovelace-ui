@@ -48,6 +48,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.getByRole('button',{name:/^Card type:/}).click();
     await page.locator('.gallery-tile').first().waitFor();
     assert.equal(await page.locator('.gallery-tile').count(), 8);
+    assert.equal(await page.locator('.gallery-tile', {hasText: 'Data'}).count(), 0, 'Data cards need model custom');
     assert.match(await page.locator('.gallery-tile', {hasText: 'Entities'}).first().innerText(), /Ceiling/);
     assert.equal(await page.locator('.gallery-tile .sk-screen').count(), 7);
     assert.equal(await page.locator('.gallery-tile[aria-pressed=true]').count(), 1);
@@ -247,7 +248,7 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
       previewReply = {status: 200, body: {...previewReply.body, model, icons: modelIcons,
         cards: [{iid: 'i', type, title: 'Lights', hidden: false, index: 0, commands: [['entityUpd', `Rooms ${model} ${type}`, ...nav, ...rows(count)].join('~')]}]}};
       await page.getByRole('button',{name:'Refresh preview',exact:true}).click();
-      await page.locator(`#preview-pane .pv-stage[data-model="${model === 'xx' ? 'eu' : model}"]`).waitFor();
+      await page.locator(`#preview-pane .pv-stage[data-model="${['xx', 'custom'].includes(model) ? 'eu' : model}"]`).waitFor();
       await page.locator('#preview-pane .pv-screen', {hasText: `Rooms ${model} ${type}`}).waitFor();
       return page.evaluate(() => {
         const screen = document.querySelector('#preview-pane .pv-screen'), box = screen.getBoundingClientRect();
@@ -326,6 +327,23 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     assert.deepEqual([unknown.width, unknown.height], ['480px', '320px']);
     assert(unknown.notes.some(n => n.includes('Unknown panel model "xx"') && n.includes('EU')), unknown.notes.join(' | '));
     await page.locator('#preview-pane').screenshot({path: `${dir}/preview-unknown-model.png`});
+    const custom = await showModel('custom', 'cardEntities', 4);
+    assert.deepEqual([custom.width, custom.height], ['480px', '320px']);
+    assert(!custom.notes.some(n => n.includes('Unknown panel model')), custom.notes.join(' | '));
+    assert(custom.notes.some(n => n.includes('custom panel, drawn with the EU layout')), custom.notes.join(' | '));
+    // model custom (own firmware): no TFT updates or Tasmota buttons, and the gallery offers Data cards.
+    await page.locator('details.panel-advanced').evaluate(d => { d.open = true; });
+    const modelSelect = page.getByLabel('Panel model'), firstModel = await modelSelect.inputValue();
+    assert.deepEqual(await modelSelect.locator('option').evaluateAll(o => o.map(x => x.value)), ['eu', 'us-p', 'us-l', 'custom']);
+    await modelSelect.selectOption('custom');
+    assert(!(await page.getByLabel('TFT firmware updates').isVisible()), 'TFT field hidden for custom');
+    assert(!(await page.locator('details.panel-buttons').isVisible()), 'buttons hidden for custom');
+    await page.getByRole('button', {name: 'Add card'}).click();
+    await page.locator('.gallery-tile', {hasText: 'Data (custom firmware)'}).waitFor();
+    await page.locator('#gallery-cancel').click();
+    await modelSelect.selectOption(firstModel);
+    assert(await page.getByLabel('TFT firmware updates').isVisible(), 'TFT field back for an NSPanel model');
+    assert(await page.locator('details.panel-buttons').isVisible(), 'buttons back for an NSPanel model');
     await page.setViewportSize({width:390,height:844});
     const narrowEditor = await page.locator('#visual').boundingBox(), narrowPane = await page.locator('#preview-pane').boundingBox();
     assert(narrowPane.y >= narrowEditor.y + narrowEditor.height - 1, 'pane stacks under the editor');
@@ -339,6 +357,6 @@ const server = spawn(process.env.PYTHON || 'python3', ['-u', '-c', `import sys\n
     await page.locator('#preview-pane').waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log('Screenshots: ' + dir);
-    console.log('Browser smoke passed: load, edit, save, backup, AppDaemon import, merge, visual editor, per-model preview (eu, us-l, us-p) incl. thermostat, mobile layout; no page errors.');
+    console.log('Browser smoke passed: load, edit, save, backup, AppDaemon import, merge, visual editor, per-model preview (eu, us-l, us-p, custom) incl. thermostat, model custom settings, mobile layout; no page errors.');
   } finally {if(browser) await browser.close(); server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

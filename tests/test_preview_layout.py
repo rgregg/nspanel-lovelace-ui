@@ -149,8 +149,9 @@ def slots(page, prefix):
 
 class ModelLayoutTests(unittest.TestCase):
     def test_every_supported_model_has_a_generator_entry(self):
-        source = (ROOT / 'nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/config_manager.py').read_text()
-        self.assertIn('("eu", "us-p", "us-l")', source)
+        # The NSPanel models (model custom is drawn with the EU layout).
+        source = (ROOT / 'nspanel-lovelace-ui/rootfs/usr/bin/mqtt-manager/device.py').read_text()
+        self.assertIn('NSPANEL_MODELS = ("eu", "us-p", "us-l")', source)
         self.assertEqual(set(gen.MODELS), set(MODEL_PAGES))
 
     def test_each_model_writes_its_own_file(self):

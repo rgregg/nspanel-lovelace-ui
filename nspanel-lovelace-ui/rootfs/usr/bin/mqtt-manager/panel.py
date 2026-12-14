@@ -12,16 +12,23 @@ import babel.dates
 from ha_cards import Screensaver, card_factory, detail_open
 import ha_control
 from firmware import FirmwareUpdater
+import device
 
 class LovelaceUIPanel:
 
     def __init__(self, name_panel, settings_panel, msg_out_queue, use_ha_api=False):
         self.updater = FirmwareUpdater(settings_panel, msg_out_queue, use_ha_api)
         self.use_ha_api = use_ha_api
+        # What the device said about itself at startup (custom firmware only; None for a Nextion NSPanel).
+        self.device = None
+        self._device_checked = False
         try:
             self.buttons = buttons.normalize(settings_panel)
         except ValueError as exc:
             logging.error("Ignoring the buttons setting of panel '%s': %s", name_panel, exc)
+            self.buttons = None
+        if self.buttons is not None and device.is_custom(settings_panel):
+            logging.error("Ignoring the buttons setting of panel '%s': it sets up Tasmota, and model custom has no Tasmota", name_panel)
             self.buttons = None
         self._last_dim_command = None
         self._active_detail = None
@@ -68,6 +75,8 @@ class LovelaceUIPanel:
         # generate cards for input settings
         for c in self.settings.get("hiddenCards", []):
             iid, card = card_factory(self.settings["locale"], c, self)
+            if not card:
+                continue
             card.hidden = True
             self.hidden_cards[iid] = card
             # collect nav keys of cards
@@ -121,7 +130,7 @@ class LovelaceUIPanel:
 
     def setup_buttons(self):
         # Tasmota keeps these across restarts, but the panel may have been offline, or reset, when we last sent them.
-        if self.use_ha_api:
+        if self.use_ha_api or device.is_custom(self.settings) or self.device is not None:
             return
         for command, payload in buttons.tasmota_commands(getattr(self, "buttons", None)):
             topic = buttons.command_topic(self.sendTopic, command)
@@ -259,6 +268,22 @@ class LovelaceUIPanel:
             libs.panel_cmd.dimmode(self.msg_out_queue, self.sendTopic, *command)
             self._last_dim_command = command
 
+    def on_device_announced(self, info):
+        """Keep and log what the device said about itself; warn when it does not match the panel's model."""
+        changed = info != self.device or not self._device_checked
+        self.device = info
+        self._device_checked = True
+        if not changed:
+            return
+        if info is not None:
+            logging.info("Panel '%s': %s", self.name, info.describe())
+            if device.is_custom(self.settings) and not info.supports("cardData") and any(
+                    c.type == "cardData" for c in list(self.cards.values()) + list(self.hidden_cards.values())):
+                logging.warning("Panel '%s' has cardData cards, but its device does not announce cardData", self.name)
+        elif device.is_custom(self.settings):
+            logging.warning("Panel '%s' is configured as model custom, but its device did not announce itself "
+                            "(event,startup without device=); check its firmware", self.name)
+
     def get_default_card(self):
         defaultCard = self.settings.get("defaultCard")
         if defaultCard and "." in defaultCard:
@@ -274,8 +299,9 @@ class LovelaceUIPanel:
             logging.error("Malformed panel message on '%s': %s", self.name, msg)
             return
         if msg[0] == "event" and msg[1] == "startup" and len(msg) >= 4:
+            self.on_device_announced(device.parse_startup(msg))
             self.current_card = (self.get_default_card() if self.settings.get("screensaver", {}).get("disable", False) else self.screensaver)
-            if self.updater.startup(msg):
+            if self.updater.startup(msg, self.device):
                 return
         if msg[0] == "event" and msg[1] == "buttonPress2":
             result = self.updater.button(msg)

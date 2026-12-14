@@ -1,4 +1,5 @@
-- Add `cardData`, a read-only data page for panels running the nightstand-screen ESP32 firmware: stat tiles with sparklines, status lists, trends, gauges and a problems list, in five layouts, with a problem badge in the header. Sparklines come from Home Assistant's recorder statistics (24 h by default). Only changed sections are sent again. NSPanels are not affected unless their config uses the new card.
+- Add `model: custom` for panels running their own firmware (such as nightstand-screen): no TFT update offers or Tasmota button rules, and `cardData` cards. Such a device announces itself (`device=`, `fw=`, `screen=`, `caps=` after the usual startup fields), the add-on logs it and never offers a TFT update to it, even on a panel still set to `eu`. NSPanels are unchanged.
+- Add `cardData`, a read-only data page for panels with `model: custom` (the nightstand-screen ESP32 firmware): stat tiles with sparklines, status lists, trends, gauges and a problems list, in five layouts, with a problem badge in the header. Sparklines come from Home Assistant's recorder statistics (24 h by default). Only changed sections are sent again. NSPanel models cannot use it.
 
 ## 4.8.13-rg.3
 

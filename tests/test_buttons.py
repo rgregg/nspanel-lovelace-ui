@@ -165,6 +165,8 @@ class PanelWiringTests(unittest.TestCase):
         panel.use_ha_api = False
         panel.sendTopic = 'cmnd/k/CustomSend'
         panel.msg_out_queue = Queue()
+        panel.settings = {}
+        panel.device = None
         panel.buttons = buttons.normalize({'buttons': button_settings})
         return panel
 

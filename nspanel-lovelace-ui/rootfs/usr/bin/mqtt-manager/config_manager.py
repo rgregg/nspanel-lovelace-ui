@@ -10,6 +10,7 @@ import threading
 import yaml
 from libs.brightness import validate_brightness
 import buttons
+import device
 from firmware import firmware_settings
 
 CARD_TYPES = ["cardEntities", "cardGrid", "cardQR", "cardPower", "cardMedia",
@@ -121,8 +122,10 @@ def validate(config):
         for field in ("locale", "timeFormat", "dateFormat"):
             if not isinstance(panel.get(field, config.get(field) if field == "locale" else None), str):
                 raise ConfigError(f"{name}.{field} must be text.")
-        if panel.get("model", "eu") not in ("eu", "us-p", "us-l"):
-            raise ConfigError(f"{name}.model must be eu, us-p or us-l.")
+        if panel.get("model", "eu") not in device.MODELS:
+            raise ConfigError(f"{name}.model must be eu, us-p, us-l or custom.")
+        if device.is_custom(panel) and "buttons" in panel:
+            raise ConfigError(f"{name}: buttons sets up Tasmota on an NSPanel; a model custom panel has none.")
         if type(panel.get("sleepTimeout", 20)) is not int or panel.get("sleepTimeout", 20) < 0:
             raise ConfigError(f"{name}.sleepTimeout must be a non-negative integer.")
         for field in ("sleepBrightness", "screenBrightness"):
@@ -145,6 +148,9 @@ def validate(config):
                     raise ConfigError(f"{name}.{field}: unsupported or missing card type.")
                 if card["type"] in ("cardMedia", "cardThermo", "cardAlarm") and not card.get("entity"):
                     raise ConfigError(f"{name}.{field}: {card['type']} requires an entity.")
+                if not device.card_supported(panel, card["type"]):
+                    raise ConfigError(f"{name}.{field}: {card['type']} needs model custom (a panel running its own "
+                                      "firmware); an NSPanel has no such page.")
                 if card["type"] == "cardData":
                     validate_data_card(f"{name}.{field}", card)
             cards.extend(items)

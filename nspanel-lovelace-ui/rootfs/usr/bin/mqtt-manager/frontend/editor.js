@@ -40,14 +40,16 @@ function action(text, callback, cls) {
   };
   return button;
 }
-function field(parent, object, key, title, options) {
+// options: values, or [value, text] pairs. onChange runs after the draft has the new value.
+function field(parent, object, key, title, options, onChange) {
   const label = element("label", title);
   const input = element(options ? "select" : "input");
-  if (options) for (const value of options) {
-    const option = element("option", value); option.value = value; input.append(option);
+  const pairs = (options || []).map(entry => Array.isArray(entry) ? entry : [entry, entry]);
+  for (const [value, text] of pairs) {
+    const option = element("option", text); option.value = value; input.append(option);
   }
-  input.value = object[key] ?? (options ? options[0] : "");
-  input.onchange = () => { if (input.value === "") delete object[key]; else object[key] = input.value; changed(); };
+  input.value = object[key] ?? (options ? pairs[0][0] : "");
+  input.onchange = () => { if (input.value === "") delete object[key]; else object[key] = input.value; changed(); onChange?.(); };
   label.append(input); parent.append(label);
 }
 function advanced(parent, object, title = "Advanced options (JSON)") {
@@ -252,7 +254,7 @@ function cardEditor(view, panel) {
   hidden.prepend(checkbox); box.append(hidden);
   const fields = element("div", undefined, "fields");
   const typeLabel = element("label", "Card type"), typeButton = action(CARD_INFO[card.type]?.label ?? card.type, async () => {
-    const type = await CardGallery.choose(card.type);
+    const type = await CardGallery.choose(card.type, panel);
     if (type && type !== card.type) { card.type = type; changed(); render(); }
   }, "type-button");
   typeButton.setAttribute("aria-label", `Card type: ${CARD_INFO[card.type]?.label ?? card.type}. Change`);
@@ -357,16 +359,22 @@ function renderPanel(view, panel) {
   details.append(element("summary", "Advanced panel settings"));
   const fields = element("div", undefined, "fields");
   for (const [key, title] of [["panelRecvTopic", "Receive topic"], ["panelSendTopic", "Send topic"], ["locale", "Locale"], ["timeZone", "Time zone"], ["timeFormat", "Time format"], ["dateFormat", "Date format"]]) field(fields, panel, key, title);
-  field(fields, panel, "model", "Panel model", ["eu", "us-p", "us-l"]);
+  // model custom: a panel running its own firmware. It has no Nextion TFT updates and no Tasmota buttons,
+  // so those settings are hidden (in place: re-rendering would close this section).
+  field(fields, panel, "model", "Panel model", EditorModel.PANEL_MODELS, () => showModelFields());
   field(fields, panel, "updateMode", "TFT firmware updates", ["auto-notify", "manual", "auto"]);
+  const updateField = fields.lastElementChild;
   details.append(fields); advanced(details, panel, "All panel options (JSON)"); view.append(details);
   buttonsEditor(view, panel);
+  const buttonsSection = view.lastElementChild;
+  const showModelFields = () => { updateField.hidden = buttonsSection.hidden = EditorModel.isCustomModel(panel); };
+  showModelFields();
 
   const cards = EditorModel.cardList(panel), strip = element("div", undefined, "strip");
   if (selectedCard !== "saver" && !(panel[selectedCard?.key] || [])[selectedCard?.index]) selectedCard = cards.length ? {key: cards[0].key, index: cards[0].index} : "saver";
   for (const entry of cards) strip.append(cardTab(panel, entry));
   strip.append(iconButton("plus", "Add card", async () => {
-    const type = await CardGallery.choose(null);
+    const type = await CardGallery.choose(null, panel);
     if (!type) return;
     selectedCard = EditorModel.addCard(panel, type, CARD_INFO[type]?.label ?? "New card"); changed(); render();
   }, "add"));

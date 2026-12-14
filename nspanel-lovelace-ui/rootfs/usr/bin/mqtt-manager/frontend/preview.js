@@ -14,6 +14,8 @@
   const DISABLED = 27501, BUTTON_TEXT = 1374, WHITE = 65535;
   // Models with a generated layout, and the one drawn for an unknown model (the add-on's own default).
   const MODELS = {eu: "EU", "us-l": "US landscape", "us-p": "US portrait"}, FALLBACK_MODEL = "eu";
+  // Panels running their own firmware (model custom) lay pages out on the EU grid.
+  const ALIASES = {custom: "eu"};
   const layoutPromises = {};
   let data = null;
 
@@ -23,7 +25,7 @@
     const r = Math.round(((v >> 11) & 31) * 255 / 31), g = Math.round(((v >> 5) & 63) * 255 / 63), b = Math.round((v & 31) * 255 / 31);
     return `rgb(${r},${g},${b})`;
   }
-  function layoutModel(model) { return Object.hasOwn(MODELS, model) ? model : FALLBACK_MODEL; }
+  function layoutModel(model) { return Object.hasOwn(MODELS, model) ? model : Object.hasOwn(ALIASES, model) ? ALIASES[model] : FALLBACK_MODEL; }
   function loadLayout(model = "us-p") {
     const name = layoutModel(model);
     layoutPromises[name] ||= fetch(`layouts/${name}.json`).then(r => r.json()).then(d => d[name])
@@ -226,7 +228,7 @@
     bar.append(element("h2", "Preview"));
     bar.append(iconButton("refresh", "Refresh preview", () => window.refreshPreview())); root.append(bar);
     if (data.errors.length) root.append(note(data.errors.join("\n"), "pv-errors"));
-    if (data.model && model !== data.model) root.append(note(`Unknown panel model "${data.model}": drawn as the ${MODELS[model]} panel.`, "pv-note pv-model-note"));
+    if (data.model && model !== data.model && !Object.hasOwn(ALIASES, data.model)) root.append(note(`Unknown panel model "${data.model}": drawn as the ${MODELS[model]} panel.`, "pv-note pv-model-note"));
     const stage = element("div", undefined, "pv-stage");
     stage.dataset.model = model;
     if (selection === "saver") stage.append(fit(root, renderScreensaver(layout, data.screensaver)));
@@ -239,7 +241,8 @@
       if (sent > slots) root.append(note(`The ${MODELS[model]} panel shows ${slots} entities on this card; the other ${sent - slots} are not shown.`, "pv-note pv-overflow"));
     }
     root.append(stage);
-    root.append(note(`Approximate preview of the ${MODELS[model]} panel (${model}): text and icons are exactly what the panel will be sent, using current Home Assistant states. Fonts and the on/off switch are drawn approximately.`, "pv-note"));
+    const shown = Object.hasOwn(ALIASES, data.model) ? `${data.model} panel, drawn with the ${MODELS[model]} layout` : `${MODELS[model]} panel (${model})`;
+    root.append(note(`Approximate preview of the ${shown}: text and icons are exactly what the panel will be sent, using current Home Assistant states. Fonts and the on/off switch are drawn approximately.`, "pv-note"));
   }
   // How many entities a card page has room for, and how many the card sent (six fields each from field 14).
   function slotCount(page) {

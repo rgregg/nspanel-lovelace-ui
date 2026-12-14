@@ -7,6 +7,7 @@ import ha_colors
 from libs.localization import get_translation
 import panel_cards
 import data_cards
+import device
 import logging
 import dateutil.parser as dp
 import babel
@@ -761,6 +762,10 @@ class Screensaver(HACard):
 
 
 def card_factory(locale, settings, panel):
+    if not device.card_supported(panel.settings, settings.get("type")):
+        logging.error("Panel '%s': %s needs model custom (a Nextion NSPanel has no such page); card skipped",
+                      panel.name, settings.get("type"))
+        return "NotImplemented", None
     match settings["type"]:
         case 'cardEntities' | 'cardGrid':
             card = EntitiesCard(locale, settings, panel)

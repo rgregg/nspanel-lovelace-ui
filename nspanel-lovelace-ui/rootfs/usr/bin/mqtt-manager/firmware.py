@@ -3,6 +3,8 @@ import logging
 import time
 from urllib.parse import urlsplit
 
+from device import CUSTOM
+
 # Match the versioned firmware targets shipped with the AppDaemon backend.
 DISPLAY_VERSION = 55
 DISPLAY_RELEASE = 'v4.8.11'
@@ -12,10 +14,15 @@ PROMPT_ID = 'updateDisplayNoYes'
 
 def firmware_settings(settings):
     model = settings.get('model', 'eu')
+    if model == CUSTOM:
+        # Its own firmware: never a TFT update, whatever updateMode or displayURL-* say.
+        return model, 'manual', DISPLAY_VERSION, None
+    if model not in MODELS:
+        raise ValueError('model must be eu, us-p, us-l or custom')
     mode = settings.get('updateMode', 'auto-notify')
     version = settings.get('displayFirmwareVersion', DISPLAY_VERSION)
-    if model not in MODELS or mode not in ('manual', 'auto', 'auto-notify'):
-        raise ValueError('Invalid firmware model or updateMode')
+    if mode not in ('manual', 'auto', 'auto-notify'):
+        raise ValueError('updateMode must be auto-notify, manual or auto')
     if type(version) is not int or version < 16:
         raise ValueError('displayFirmwareVersion must be an integer of at least 16')
     url = settings.get(f'displayURL-{model.upper()}',
@@ -46,7 +53,12 @@ class FirmwareUpdater:
             self.started = None
         return self.prompt or self.started is not None
 
-    def startup(self, fields):
+    def startup(self, fields, device=None):
+        """device: the DeviceInfo the startup announced, if any. Such a device is not a Nextion NSPanel."""
+        if self.model == CUSTOM or device is not None:
+            self.started = None
+            self.prompt = False
+            return False
         if len(fields) < 4:
             logging.warning('Startup has no TFT version/model on %s', self.topic)
             return False
