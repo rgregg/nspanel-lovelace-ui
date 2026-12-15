@@ -1,3 +1,7 @@
+## 4.8.13-rg.13
+
+- Doorbell page on a slow link: frames now aim at 30 KiB (they were up to 58 KiB), a frame the screen hasn't acked within 3 s makes the next ones smaller (down to 12 KiB), and acks let them grow back. Before, a screen on weak Wi-Fi got a new ~56 KiB frame every second whether or not it had drawn the last, and drew none. Needs nightstand-screen dfb75d8 or later on the screen, which keeps a slow frame from tripping its task watchdog.
+
 ## 4.8.13-rg.12
 
 - Doorbell page (`cardDoorbell`, custom-firmware panels): when a doorbell rings (an `event.*` or `binary_sensor.*` entity), the panel shows the doorbell camera full screen with a small caption, then goes back to where it was after 30 s (`timeout`) or a tap. It is never part of the page carousel. The add-on fetches the camera from Home Assistant (MJPEG stream, or snapshots when the stream is missing or slow), scales each frame to the screen and sends it as a small JPEG over MQTT, one frame at a time as the screen acks them, and stops the moment the page closes. Only screens that announce the `doorbell` capability (nightstand-screen firmware from 2026-12-14) get it. In the editor: the page type with its doorbell, camera and timeout, and **Ring now (test)** to try it on the running screen. Adds Pillow to the add-on image.

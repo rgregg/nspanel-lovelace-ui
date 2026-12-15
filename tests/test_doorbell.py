@@ -139,6 +139,13 @@ class FrameTests(unittest.TestCase):
         data, _ = doorbell.fit_jpeg(jpeg(640, 360), (1024, 600))
         self.assertEqual(Image.open(io.BytesIO(data)).size, (640, 360))
 
+    def test_a_budget_lowers_the_quality(self):
+        best, q_best = doorbell.fit_jpeg(jpeg(1920, 1080), (800, 480))
+        small, q_small = doorbell.fit_jpeg(jpeg(1920, 1080), (800, 480), budget=len(best) * 3 // 4)
+        self.assertIsNotNone(small)
+        self.assertLess(q_small, q_best)
+        self.assertLess(len(small), len(best))
+
     def test_busy_frames_drop_quality_to_fit(self):
         data, quality = doorbell.fit_jpeg(jpeg(1024, 600, noise=True), (1024, 600))
         self.assertTrue(data is None or len(data) <= doorbell.MAX_FRAME_BYTES)
@@ -153,7 +160,7 @@ class StreamTests(unittest.TestCase):
         frames = iter(range(1000))
         with patch.object(doorbell, 'MjpegReader', side_effect=OSError('no stream')), \
              patch.object(doorbell, 'fetch_snapshot', side_effect=lambda camera, size: b'jpeg%d' % next(frames)), \
-             patch.object(doorbell, 'fit_jpeg', side_effect=lambda frame, size, quality: (frame, quality)), \
+             patch.object(doorbell, 'fit_jpeg', side_effect=lambda frame, size, quality, budget=None: (frame, quality)), \
              patch.object(doorbell, 'ACK_TIMEOUT', 0.3):
             stream = doorbell.CameraStream('p', 'camera.front_door', (800, 480), 'cmnd/p/Image', queue,
                                            time.monotonic() + 30)
@@ -171,6 +178,26 @@ class StreamTests(unittest.TestCase):
             stream.stop()
             stream._thread.join(2)
             self.assertFalse(stream._thread.is_alive())
+
+    def test_missed_acks_shrink_the_frames(self):
+        budgets = []
+        queue = Mock()
+        def fit(frame, size, quality, budget=None):
+            budgets.append(budget)
+            return frame, quality
+        with patch.object(doorbell, 'MjpegReader', side_effect=OSError('no stream')), \
+             patch.object(doorbell, 'fetch_snapshot', return_value=b'jpeg'), \
+             patch.object(doorbell, 'fit_jpeg', side_effect=fit), \
+             patch.object(doorbell, 'ACK_TIMEOUT', 0.05):
+            stream = doorbell.CameraStream('p', 'camera.front_door', (800, 480), 't', queue, time.monotonic() + 30)
+            deadline = time.monotonic() + 3
+            while len(budgets) < 6 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            stream.stop()
+            stream._thread.join(2)
+        self.assertEqual(budgets[0], doorbell.FRAME_TARGET_BYTES)
+        self.assertLess(budgets[1], budgets[0])  # nothing acked: smaller
+        self.assertEqual(min(budgets), doorbell.FRAME_MIN_BYTES)  # never below the floor
 
     def test_deadline_closes_the_page(self):
         closed = threading.Event()

@@ -9,7 +9,9 @@ baseline JPEGs on the panel's image topic, `cmnd/<panel>/Image`:
     <seq>\\n<JPEG bytes>
 
 The screen answers each frame it drew with `event,frameAck,<seq>`; the next frame goes out only then (or after
-ACK_TIMEOUT without one), so nothing queues up behind a slow link. The page closes itself after `timeout`
+ACK_TIMEOUT without one), so nothing queues up behind a slow link. Frames aim at FRAME_TARGET_BYTES; a frame that
+isn't acked in time shrinks the next ones (down to FRAME_MIN_BYTES), and acks let them grow back, so a screen on
+weak Wi-Fi gets smaller frames rather than a backlog. The page closes itself after `timeout`
 seconds (default 30) or on a tap (`bExit`), and the stream stops the moment the panel leaves the page.
 
 Only screens that announce the `doorbell` capability (nightstand-screen firmware) get the page; a Nextion
@@ -31,7 +33,9 @@ import panel_cards
 DEFAULT_TIMEOUT = 30
 MAX_FRAME_BYTES = 58 * 1024    # the screen drops frames over 60 KiB (its MQTT buffer); leave room for the header
 MAX_FPS = 10.0                  # never faster than this, even on a fast screen
-ACK_TIMEOUT = 1.0               # send the next frame anyway after this long without an ack
+FRAME_TARGET_BYTES = 30 * 1024  # what a frame aims at: ~1 s at 30 KB/s, a weak link (voice_dev, RSSI -74)
+FRAME_MIN_BYTES = 12 * 1024     # the smallest budget after missed acks
+ACK_TIMEOUT = 3.0               # send the next frame anyway after this long without an ack (a lost frame)
 STREAM_GRACE = 3.0              # the camera's MJPEG stream must deliver a frame within this, else snapshots
 MIN_STREAM_FPS = 2.0            # a stream slower than this (Home Assistant's still-image stream) loses to snapshots
 RING_MAX_AGE = 60               # an event entity's press older than this (s) is a restore, not a ring
@@ -234,8 +238,10 @@ class MjpegReader:
                     self._cond.notify_all()
 
 
-def fit_jpeg(jpeg, size, quality_hint=QUALITIES[0]):
-    """The frame scaled to fit `size` (never up), as a baseline JPEG under MAX_FRAME_BYTES: (bytes, quality)."""
+def fit_jpeg(jpeg, size, quality_hint=QUALITIES[0], budget=MAX_FRAME_BYTES):
+    """The frame scaled to fit `size` (never up), as a baseline JPEG: the best quality (at most `quality_hint`)
+    within `budget` bytes, else the lowest quality if that is still under MAX_FRAME_BYTES. (bytes, quality),
+    bytes None if even that is too big."""
     from PIL import Image  # imported here: only a panel with a doorbell needs it
     image = Image.open(io.BytesIO(jpeg))
     image.draft("RGB", size)  # decode at a reduced scale straight from the DCT: fast
@@ -248,7 +254,7 @@ def fit_jpeg(jpeg, size, quality_hint=QUALITIES[0]):
         out = io.BytesIO()
         image.save(out, "JPEG", quality=quality, progressive=False, optimize=False, subsampling=2)
         data = out.getvalue()
-        if len(data) <= MAX_FRAME_BYTES:
+        if len(data) <= min(budget, MAX_FRAME_BYTES):
             return data, quality
     return (data, qualities[-1]) if len(data) <= MAX_FRAME_BYTES else (None, qualities[-1])
 
@@ -304,6 +310,7 @@ class CameraStream:
     def _run(self):
         reader = None
         quality = QUALITIES[0]
+        budget = FRAME_TARGET_BYTES
         last_sent = 0.0
         try:
             try:
@@ -320,9 +327,14 @@ class CameraStream:
                     break
                 # Pace: one frame in flight, at most MAX_FPS.
                 if self.sent:
-                    self._acked.wait(ACK_TIMEOUT)
+                    acked = self._acked.wait(max(0.0, min(ACK_TIMEOUT, self.deadline - time.monotonic())))
                     if self._stop.is_set():
                         break
+                    if time.monotonic() >= self.deadline:
+                        continue  # the deadline check above closes the page
+                    # A missed ack: the link (or the screen) is slower than the frames; send smaller ones.
+                    budget = (min(FRAME_TARGET_BYTES, int(budget * 1.15)) if acked
+                              else max(FRAME_MIN_BYTES, int(budget * 0.6)))
                 wait = last_sent + 1.0 / MAX_FPS - time.monotonic()
                 if wait > 0:
                     time.sleep(wait)
@@ -347,13 +359,13 @@ class CameraStream:
                 if not frame or self._stop.is_set():
                     continue
                 try:
-                    data, quality = fit_jpeg(frame, self.size, quality)
+                    data, quality = fit_jpeg(frame, self.size, quality, budget)
                 except Exception:  # pylint: disable=broad-exception-caught
                     logging.warning("Doorbell on '%s': could not decode a frame of %s", self.panel_name, self.camera, exc_info=True)
                     continue
                 if data is None:
                     continue
-                if quality < QUALITIES[0] and len(data) < MAX_FRAME_BYTES // 2:
+                if quality < QUALITIES[0] and len(data) < budget // 2:
                     quality = min(QUALITIES[0], quality + 10)  # room again: try a better quality next time
                 last_sent = time.monotonic()
                 self._send(data)

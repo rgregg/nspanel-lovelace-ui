@@ -261,9 +261,10 @@ How the camera gets to the screen: the add-on fetches the camera from Home Assis
 Home Assistant token). It reads the camera's MJPEG stream (`/api/camera_proxy_stream`) and falls back to fetching
 snapshots (`/api/camera_proxy`) when the stream gives no frame within 3 s or runs slower than 2 frames a second
 (Home Assistant's still-image stream). Each frame is scaled to fit the screen's announced size and sent as a
-baseline JPEG of at most 58 KiB on `cmnd/<panel>/Image` (the send topic with `CustomSend` replaced by `Image`),
-as `<seq>\n<JPEG bytes>`. The screen acks each frame it drew (`event,frameAck,<seq>`) and the next frame goes out
-only then, at most 10 a second, so frames never queue up. The add-on stops fetching the moment the page closes,
+baseline JPEG on `cmnd/<panel>/Image` (the send topic with `CustomSend` replaced by `Image`), as
+`<seq>\n<JPEG bytes>`: about 30 KiB, never more than 58 KiB. The screen acks each frame it drew
+(`event,frameAck,<seq>`) and the next frame goes out only then, at most 10 a second, so frames never queue up. A
+frame not acked within 3 s (a slow link) makes the next ones smaller, down to 12 KiB, and acks let them grow back. The add-on stops fetching the moment the page closes,
 and closes the page itself 5 s after its timeout if the screen did not. The log says how many frames were sent and
 drawn, and the frame rate, each time the page closes. Needs MQTT (not `use_ha_api`).
 
