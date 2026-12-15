@@ -1,6 +1,10 @@
+## 4.8.13-rg.16
+
+- Config API moves to port 8091: 8097 is already taken on some Home Assistant hosts, and rg.15 could not start there ("port 8097 is already in use").
+
 ## 4.8.13-rg.15
 
-- Config API for agents: a token-protected HTTP API on its own port (8097) to read the configuration, read and change one panel's settings or one card, add or remove cards, and validate a change as a dry run, through the editor's own validation and save. Every save backs `panels.yaml` up to `/config/backups/panels-<time>.yaml` first, returns a diff and is logged with who made it; secrets are never returned; no CORS. Also a test ring, panel status and a live screenshot. Off until the `config_api_token` option (or `/config/config_api_token`, which may hold `sha256:<digest>`) is set. Client: `scripts/panelctl.py`. See README, "Config API for agents".
+- Config API for agents: a token-protected HTTP API on its own port (8091) to read the configuration, read and change one panel's settings or one card, add or remove cards, and validate a change as a dry run, through the editor's own validation and save. Every save backs `panels.yaml` up to `/config/backups/panels-<time>.yaml` first, returns a diff and is logged with who made it; secrets are never returned; no CORS. Also a test ring, panel status and a live screenshot. Off until the `config_api_token` option (or `/config/config_api_token`, which may hold `sha256:<digest>`) is set. Client: `scripts/panelctl.py`. See README, "Config API for agents".
 
 ## 4.8.13-rg.14
 

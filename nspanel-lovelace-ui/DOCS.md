@@ -14,7 +14,7 @@ The editor stays available while the backend is waiting for Home Assistant or MQ
 
 ## Config API for agents
 
-Scripts and agents can read and change `panels.yaml` over a token-protected HTTP API on port 8097, with the
+Scripts and agents can read and change `panels.yaml` over a token-protected HTTP API on port 8091, with the
 same validation as the editor, a timestamped backup and a diff for every save, and secrets redacted. It is off
 until the `config_api_token` option (or `/config/config_api_token`) is set. See the add-on README,
 "Config API for agents", and `scripts/panelctl.py`.

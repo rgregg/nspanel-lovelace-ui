@@ -11,7 +11,7 @@ Supports `amd64` and `aarch64`. AppDaemon and HACS are not required.
 
 ## Config API for agents
 
-Scripts and agents change screens through a small HTTP API on the add-on's own port, **8097**, instead of
+Scripts and agents change screens through a small HTTP API on the add-on's own port, **8091**, instead of
 SSHing in to edit `panels.yaml`. It goes through the editor's own read, validate and save code
 (`config_api.py` beside `web.py`), so a change is checked exactly like one saved in the editor, and the panels
 reload on the file change the same way. The ingress editor is unchanged.
@@ -48,10 +48,10 @@ file untouched.
 
 ```sh
 # With the secret broker (the token never reaches the agent):
-asb http nspanel-config-api GET http://<ha-host>:8097/api/v1/panels/voice_dev/hiddenCards \
+asb http nspanel-config-api GET http://<ha-host>:8091/api/v1/panels/voice_dev/hiddenCards \
     -H 'Authorization: Bearer {{NSPANEL_CONFIG_API_TOKEN}}'
 # Or the client in this repository, scripts/panelctl.py (token from NSPANEL_CONFIG_API_TOKEN):
-asb nspanel-config-api -- python3 scripts/panelctl.py --url http://<ha-host>:8097 \
+asb nspanel-config-api -- python3 scripts/panelctl.py --url http://<ha-host>:8091 \
     set-card voice_dev hiddenCards doorbell popup=always
 ```
 

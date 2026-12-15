@@ -4,7 +4,7 @@
 The token comes from the environment, never from an argument:
 
     NSPANEL_CONFIG_API_TOKEN   the bearer token (with the secret broker: asb nspanel-config-api -- python3 ...)
-    NSPANEL_CONFIG_API_URL     the API, default http://homeassistant.local:8097 (or pass --url)
+    NSPANEL_CONFIG_API_URL     the API, default http://homeassistant.local:8091 (or pass --url)
 
 Examples:
     panelctl.py panels
@@ -104,7 +104,7 @@ def report(result):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--url", default=os.environ.get("NSPANEL_CONFIG_API_URL", "http://homeassistant.local:8097"))
+    parser.add_argument("--url", default=os.environ.get("NSPANEL_CONFIG_API_URL", "http://homeassistant.local:8091"))
     parser.add_argument("--client", default=os.environ.get("NSPANEL_CONFIG_API_CLIENT", "panelctl"),
                         help="name logged by the add-on for each change")
     parser.add_argument("--dry-run", action="store_true", help="validate and show the diff without saving")

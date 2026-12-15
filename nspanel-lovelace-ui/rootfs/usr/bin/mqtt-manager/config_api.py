@@ -32,7 +32,7 @@ import yaml
 
 from config_manager import CARD_TYPES, MAX_BYTES, ConfigError, ConflictError, parse_yaml, validate
 
-API_PORT = 8097
+API_PORT = 8091
 TOKEN_FILE = "/config/config_api_token"
 BACKUP_KEEP = 50
 REDACTED = "<redacted>"
