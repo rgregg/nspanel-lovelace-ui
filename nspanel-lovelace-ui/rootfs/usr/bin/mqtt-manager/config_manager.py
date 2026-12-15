@@ -19,6 +19,13 @@ DATA_LAYOUTS = ("full", "top-bottom", "columns", "columns-60", "grid")
 DATA_SECTIONS = ("stats", "status", "trend", "gauge", "alerts")
 
 
+def _hhmm(text):
+    hours, sep, minutes = text.strip().partition(":")
+    if not sep or not hours.isdigit() or not minutes.isdigit() or len(minutes) != 2 or len(hours) > 2:
+        return None
+    return int(hours) * 60 + int(minutes) if int(hours) < 24 and int(minutes) < 60 else None
+
+
 def validate_doorbell_card(name, card):
     """cardDoorbell: the doorbell entity that rings, the camera to show, and how long (see doorbell.py)."""
     bell, camera = card.get("doorbell"), card.get("camera")
@@ -26,6 +33,14 @@ def validate_doorbell_card(name, card):
         raise ConfigError(f"{name}: cardDoorbell needs a doorbell: an event.* or binary_sensor.* entity.")
     if not isinstance(camera, str) or not camera.startswith("camera."):
         raise ConfigError(f"{name}: cardDoorbell needs a camera: a camera.* entity.")
+    popup = card.get("popup", "always")
+    if popup not in ("always", "quietHours", "never"):
+        raise ConfigError(f"{name}: cardDoorbell popup must be always, quietHours or never.")
+    if popup == "quietHours":
+        times = [card.get(key) for key in ("quietStart", "quietEnd")]
+        if not all(isinstance(t, str) and _hhmm(t) is not None for t in times) or _hhmm(times[0]) == _hhmm(times[1]):
+            raise ConfigError(f"{name}: cardDoorbell quiet hours need quietStart and quietEnd as different HH:MM times, "
+                              "for example 22:00 and 07:00.")
     timeout = card.get("timeout", 30)
     if isinstance(timeout, bool) or not isinstance(timeout, int) or not 0 <= timeout <= 600:
         raise ConfigError(f"{name}: cardDoorbell timeout must be 0 to 600 seconds (0: only a tap closes it).")

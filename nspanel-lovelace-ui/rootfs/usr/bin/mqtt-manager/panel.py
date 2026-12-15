@@ -160,6 +160,13 @@ class LovelaceUIPanel:
                                 "does not announce the doorbell capability (needs nightstand-screen firmware with it, over MQTT)")
                 self._doorbell_warned = True
             return
+        now = datetime.datetime.now(tz.gettz(self.settings.get("timeZone", "Europe/Berlin")))
+        if not card.pops_up(now):
+            logging.info("Panel '%s': doorbell %s (%s), not shown: %s", self.name, reason, card.doorbell,
+                         "popup is never" if card.popup == "never" else
+                         f"quiet hours ({now:%H:%M} is in {card.quiet_start // 60:02d}:{card.quiet_start % 60:02d}-"
+                         f"{card.quiet_end // 60:02d}:{card.quiet_end % 60:02d})")
+            return
         logging.info("Panel '%s': doorbell %s (%s), showing %s", self.name, reason, card.doorbell, card.camera)
         if self.current_card is not card:
             if not isinstance(self.current_card, doorbell.DoorbellCard) and self.current_card is not None:

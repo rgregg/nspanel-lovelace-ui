@@ -106,7 +106,7 @@ What the model decides:
 | TFT firmware updates (`updateMode`, `displayURL-*`, `displayFirmwareVersion`) | yes | never; the settings are ignored |
 | `buttons` (sets up Tasmota) | yes | not allowed |
 | `cardData` cards | not allowed (a Nextion has no such page) | yes |
-| `cardDoorbell` cards | not allowed | yes, when the device announces `doorbell` |
+| `cardDoorbell` cards | allowed; shown only if the device announces `doorbell` (nightstand-screen firmware on an NSPanel model) | yes, when the device announces `doorbell` |
 
 A custom-firmware device announces itself in its startup event with extra `key=value` fields after the usual
 display version and model, which stay the NSPanel protocol level it speaks:

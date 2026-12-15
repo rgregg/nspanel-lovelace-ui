@@ -144,7 +144,7 @@ assert.equal(M.isCustomModel({model: 'custom'}), true);
 assert.equal(M.isCustomModel({}), false);
 for (const type of TYPES) {
   assert.equal(M.cardTypeAllowed({model: 'custom'}, type), true, type);
-  const nspanel = !['cardData', 'cardDoorbell'].includes(type);
+  const nspanel = type !== 'cardData';  // cardDoorbell: any model (the device's doorbell cap decides)
   assert.equal(M.cardTypeAllowed({model: 'eu'}, type), nspanel, type);
   assert.equal(M.cardTypeAllowed({}, type), nspanel, type);
 }

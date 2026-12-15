@@ -15,8 +15,10 @@ import time
 NSPANEL_MODELS = ("eu", "us-p", "us-l")
 CUSTOM = "custom"
 MODELS = NSPANEL_MODELS + (CUSTOM,)
-# Card types a Nextion NSPanel has no page for.
-CUSTOM_ONLY_CARDS = ("cardData", "cardDoorbell")
+# Card types only `model: custom` panels may have. cardDoorbell is not one: a panel kept on an NSPanel model
+# but running nightstand-screen firmware (nightstand_dev) can show it, and the panel shows it only when the
+# device announces the `doorbell` capability (a Nextion never does; panel.doorbell_supported).
+CUSTOM_ONLY_CARDS = ("cardData",)
 
 
 def model_of(settings):

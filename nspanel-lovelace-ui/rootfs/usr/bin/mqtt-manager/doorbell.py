@@ -61,6 +61,40 @@ def screen_size(device_info, default=(800, 480)):
     return default
 
 
+POPUP_MODES = ("always", "quietHours", "never")
+
+
+def parse_hhmm(text):
+    """Minutes after midnight for "HH:MM" (00:00-23:59), else None."""
+    if not isinstance(text, str):
+        return None
+    hours, sep, minutes = text.strip().partition(":")
+    if not sep or not hours.isdigit() or not minutes.isdigit() or len(minutes) != 2 or len(hours) > 2:
+        return None
+    h, m = int(hours), int(minutes)
+    return h * 60 + m if h < 24 and m < 60 else None
+
+
+def popup_of(config):
+    """(mode, quiet start, quiet end), start/end in minutes after midnight: when this screen pops up the page.
+    `popup: always` (the default), `never`, or `quietHours` with `quietStart`/`quietEnd` ("22:00", "07:00"),
+    which may wrap past midnight. Bad quiet hours fall back to always (the configuration check rejects them)."""
+    mode = config.get("popup", "always")
+    if mode not in POPUP_MODES:
+        return "always", None, None
+    if mode == "quietHours":
+        start, end = parse_hhmm(config.get("quietStart")), parse_hhmm(config.get("quietEnd"))
+        if start is None or end is None or start == end:
+            return "always", None, None
+        return mode, start, end
+    return mode, None, None
+
+
+def in_quiet_hours(minute, start, end):
+    """Whether `minute` (after local midnight) is inside [start, end), which may wrap past midnight."""
+    return start <= minute < end if start < end else minute >= start or minute < end
+
+
 def timeout_of(config):
     try:
         value = int(config.get("timeout", DEFAULT_TIMEOUT))
@@ -111,6 +145,7 @@ class DoorbellCard(panel_cards.Card):
         self.doorbell = config.get("doorbell") if isinstance(config.get("doorbell"), str) else None
         self.camera = config.get("camera") if isinstance(config.get("camera"), str) else None
         self.timeout = timeout_of(config)
+        self.popup, self.quiet_start, self.quiet_end = popup_of(config)
         state = self._state(self.doorbell)
         self.detector = RingDetector(self.doorbell, state.get("state") if state else None) if self.doorbell else None
 
@@ -131,6 +166,15 @@ class DoorbellCard(panel_cards.Card):
 
     def get_entities(self):
         return []  # nothing on the page follows Home Assistant states; the frames come from the stream
+
+    def pops_up(self, now):
+        """Whether a ring shows the page at `now` (the panel's local time): not with `never`, nor inside quiet
+        hours, where the screen is left exactly as it is (no page, no wake, no brightness change)."""
+        if self.popup == "never":
+            return False
+        if self.popup == "quietHours":
+            return not in_quiet_hours(now.hour * 60 + now.minute, self.quiet_start, self.quiet_end)
+        return True
 
     def watches(self, entity_id):
         return self.detector is not None and entity_id == self.doorbell

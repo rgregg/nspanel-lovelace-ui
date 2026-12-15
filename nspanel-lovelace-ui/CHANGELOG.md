@@ -1,3 +1,8 @@
+## 4.8.13-rg.14
+
+- Doorbell page, per screen: `popup` on the `cardDoorbell` card: `always` (default), `never`, or `quietHours` with `quietStart`/`quietEnd` (`"22:00"` to `"07:00"`, the panel's time zone, may run past midnight). In quiet hours a ring leaves that screen exactly as it is: no page, no wake, no brightness change. In the editor: **Pop up**, **Quiet hours start** and **end** on the page.
+- `cardDoorbell` may now be on any panel model: a screen kept on an NSPanel model (`eu`) but running nightstand-screen firmware gets the page when its device announces `doorbell`. A Nextion still never does.
+
 ## 4.8.13-rg.13
 
 - Doorbell page on a slow link: frames now aim at 30 KiB (they were up to 58 KiB), a frame the screen hasn't acked within 3 s makes the next ones smaller (down to 12 KiB), and acks let them grow back. Before, a screen on weak Wi-Fi got a new ~56 KiB frame every second whether or not it had drawn the last, and drew none. Needs nightstand-screen dfb75d8 or later on the screen, which keeps a slow frame from tripping its task watchdog.

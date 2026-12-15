@@ -11,7 +11,7 @@
 - `cardAlarm`
 - `cardUnlock`
 - `cardData` (panels with `model: custom` only, see below)
-- `cardDoorbell` (panels with `model: custom` whose firmware announces `doorbell`, see below)
+- `cardDoorbell` (panels whose firmware announces `doorbell`, see below)
 
 ## Common card keys
 
@@ -233,7 +233,7 @@ for sensors with a `state_class`), or `history/history_during_period` for anythi
 first shown and refreshed every 5 minutes. The add-on sends only what changed: a section when its text changes, a
 sparkline when its points change, and at most once a second.
 
-## `cardDoorbell` (custom-firmware panels, 4.8.13-rg.12+)
+## `cardDoorbell` (nightstand-screen firmware, 4.8.13-rg.12+)
 
 Shows who is at the door: when the doorbell rings, the panel switches to this page and shows the camera full screen
 with a small caption, then goes back to the page it was on after `timeout` seconds or a tap anywhere. The page is
@@ -246,6 +246,9 @@ listed under `cards` or `hiddenCards`. A ring wakes a dark screen like a tap doe
   doorbell: binary_sensor.front_door_visitor  # or an event.* doorbell entity
   camera: camera.front_door
   timeout: 30                                # seconds, default 30; 0 = only a tap closes it
+  popup: quietHours                          # always (default), quietHours or never
+  quietStart: "22:00"                        # with quietHours: no pop-up from 22:00 ...
+  quietEnd: "07:00"                          # ... to 07:00 (the panel's timeZone)
 ```
 
 key | required | type | description
@@ -253,9 +256,12 @@ key | required | type | description
 `doorbell` | yes | string | What rings the page. An `event.*` entity rings when its state (the time of the last press) changes to a new, recent time; a restored or replayed press does not. A `binary_sensor.*` rings when it turns from `off` to `on`.
 `camera` | yes | string | The `camera.*` entity to show.
 `timeout` | no | number | Seconds until the page closes itself (0 to 600, default 30; 0: only a tap).
+`popup` | no | string | When a ring pops the page up on this screen: `always` (default), `never`, or `quietHours`: not from `quietStart` until `quietEnd`. A ring then leaves the screen exactly as it is: no page, no wake, no brightness change. Each panel has its own card, so each screen has its own setting.
+`quietStart`, `quietEnd` | with `quietHours` | string | `"HH:MM"` in the panel's `timeZone`, different from each other; the hours may run past midnight (`"22:00"` to `"07:00"`). Quote them in YAML.
 
-Only panels with `model: custom` whose device announces the `doorbell` capability get the page (nightstand-screen
-firmware from 2026-12-14); a Nextion NSPanel has no such page, and other screens log a warning when it rings.
+Only panels whose device announces the `doorbell` capability get the page (nightstand-screen firmware from
+2026-12-14), whatever their `model` (since 4.8.13-rg.14, a screen kept on `model: eu` with that firmware can have
+it); a Nextion NSPanel has no such page, and other screens log a warning when it rings.
 
 How the camera gets to the screen: the add-on fetches the camera from Home Assistant (the screen never holds a
 Home Assistant token). It reads the camera's MJPEG stream (`/api/camera_proxy_stream`) and falls back to fetching

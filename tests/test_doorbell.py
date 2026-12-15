@@ -97,9 +97,28 @@ class CardTests(unittest.TestCase):
         self.assertEqual(doorbell.screen_size(None), (800, 480))
         self.assertEqual(doorbell.screen_size(Mock(screen='garbage')), (800, 480))
 
-    def test_nspanels_have_no_doorbell_page(self):
-        self.assertFalse(device.card_supported({'model': 'eu'}, 'cardDoorbell'))
+    def test_any_model_may_have_a_doorbell_card(self):
+        # nightstand_dev stays on model eu with nightstand-screen firmware; the device's cap decides at runtime.
+        self.assertTrue(device.card_supported({'model': 'eu'}, 'cardDoorbell'))
         self.assertTrue(device.card_supported({'model': 'custom'}, 'cardDoorbell'))
+        self.assertFalse(device.card_supported({'model': 'eu'}, 'cardData'))
+
+    def test_popup_modes(self):
+        self.assertEqual(doorbell.popup_of({}), ('always', None, None))
+        self.assertEqual(doorbell.popup_of({'popup': 'never'}), ('never', None, None))
+        self.assertEqual(doorbell.popup_of({'popup': 'quietHours', 'quietStart': '22:00', 'quietEnd': '07:00'}),
+                         ('quietHours', 22 * 60, 7 * 60))
+        for bad in ({'popup': 'sometimes'}, {'popup': 'quietHours'}, {'popup': 'quietHours', 'quietStart': '25:00', 'quietEnd': '07:00'},
+                    {'popup': 'quietHours', 'quietStart': '07:00', 'quietEnd': '07:00'}):
+            self.assertEqual(doorbell.popup_of(bad)[0], 'always', bad)
+
+    def test_quiet_hours_wrap_past_midnight(self):
+        night = 22 * 60, 7 * 60
+        for hhmm, quiet in (('21:59', False), ('22:00', True), ('23:30', True), ('00:00', True), ('06:59', True),
+                            ('07:00', False), ('12:00', False)):
+            self.assertEqual(doorbell.in_quiet_hours(doorbell.parse_hhmm(hhmm), *night), quiet, hhmm)
+        self.assertTrue(doorbell.in_quiet_hours(13 * 60, 12 * 60, 14 * 60))
+        self.assertFalse(doorbell.in_quiet_hours(14 * 60, 12 * 60, 14 * 60))
 
 
 class ConfigTests(unittest.TestCase):
@@ -113,6 +132,18 @@ class ConfigTests(unittest.TestCase):
     def test_valid_doorbell(self):
         config_manager.validate(self.config(CARD))
         config_manager.validate(self.config({**CARD, 'doorbell': 'event.front_door_ring', 'timeout': 0}))
+
+    def test_popup_config(self):
+        config_manager.validate(self.config({**CARD, 'popup': 'never'}))
+        config_manager.validate(self.config({**CARD, 'popup': 'quietHours', 'quietStart': '22:00', 'quietEnd': '7:00'}))
+        eu = self.config(CARD)
+        eu['nspanels']['p']['model'] = 'eu'
+        config_manager.validate(eu)
+        for bad in ({**CARD, 'popup': 'quiet'}, {**CARD, 'popup': 'quietHours'},
+                    {**CARD, 'popup': 'quietHours', 'quietStart': '22:00', 'quietEnd': '22:00'},
+                    {**CARD, 'popup': 'quietHours', 'quietStart': '10pm', 'quietEnd': '07:00'}):
+            with self.assertRaises(config_manager.ConfigError, msg=bad):
+                config_manager.validate(self.config(bad))
 
     def test_invalid_doorbells(self):
         for bad in ({**CARD, 'doorbell': None}, {**CARD, 'doorbell': 'light.porch'}, {**CARD, 'camera': 'sensor.x'},
@@ -211,10 +242,10 @@ class StreamTests(unittest.TestCase):
 
 
 class PanelTests(unittest.TestCase):
-    def panel(self, caps='cardData+touch+doorbell'):
+    def panel(self, caps='cardData+touch+doorbell', card_config=CARD, tz_name='America/Los_Angeles'):
         module, panel = load_panel()
         db = module.doorbell  # panel.py's own import
-        panel.settings = {'model': 'custom', 'locale': 'en_US', 'screensaver': {}}
+        panel.settings = {'model': 'custom', 'locale': 'en_US', 'screensaver': {}, 'timeZone': tz_name}
         panel.cards, panel.hidden_cards, panel.navigate_keys = {}, {}, {}
         panel.doorbells, panel._doorbell_stream, panel._doorbell_warned = [], None, False
         panel.privious_cards = []
@@ -222,7 +253,7 @@ class PanelTests(unittest.TestCase):
         panel.device = device.parse_startup(f'event,startup,55,eu,device=nightstand-screen,screen=800x480,caps={caps}'.split(','))
         with patch.dict(db.libs.home_assistant.home_assistant_entity_state_cache,
                         {'binary_sensor.front_door_visitor': {'state': 'off'}}, clear=True):
-            card = db.DoorbellCard('en_US', CARD, panel)
+            card = db.DoorbellCard('en_US', card_config, panel)
         panel._keep_doorbell(card.iid, card)
         panel.render_current_page = Mock()
         panel.post = Mock()
@@ -268,6 +299,27 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(stream_class.call_count, 1)
         stream_class.return_value.extend.assert_called_once()
         self.assertEqual(len(panel.privious_cards), 1)
+
+    def ring_at(self, card_config, hhmm):
+        module, panel, card = self.panel(card_config=card_config)
+        before = panel.current_card = Mock()
+        hour, minute = map(int, hhmm.split(':'))
+        fixed = datetime(2026, 12, 14, hour, minute, tzinfo=module.tz.gettz('America/Los_Angeles'))
+        fake = Mock(wraps=datetime)
+        fake.now = Mock(return_value=fixed)
+        with patch.object(module.doorbell, 'CameraStream') as stream_class, patch.object(module.datetime, 'datetime', fake):
+            panel.show_doorbell(card, 'rang')
+        return panel.current_card is not before, stream_class.called, panel
+
+    def test_quiet_hours_leave_the_screen_alone(self):
+        quiet = {**CARD, 'popup': 'quietHours', 'quietStart': '22:00', 'quietEnd': '07:00'}
+        shown, streamed, panel = self.ring_at(quiet, '23:15')
+        self.assertEqual((shown, streamed), (False, False))
+        panel.render_current_page.assert_not_called()  # no page, no wake
+        self.assertEqual(self.ring_at(quiet, '07:00')[:2], (True, True))
+        self.assertEqual(self.ring_at(quiet, '21:59')[:2], (True, True))
+        self.assertEqual(self.ring_at({**CARD, 'popup': 'never'}, '12:00')[:2], (False, False))
+        self.assertEqual(self.ring_at(CARD, '03:00')[:2], (True, True))
 
     def test_screens_without_the_capability_never_get_it(self):
         module, panel, card = self.panel(caps='cardData+touch')
