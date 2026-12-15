@@ -1,4 +1,14 @@
 configuration:
-  message:
-    name: Message
-    description: The message that will be printed to the log when starting this example add-on.
+  loglevel:
+    name: Log level
+    description: How much the add-on writes to its log.
+  logtofile:
+    name: Log to file
+    description: Also write the log to /config/out.log.
+  config_api_token:
+    name: Config API token
+    description: >-
+      Turns on the config API for scripts and agents on port 8097. A long random token, or sha256:<hex digest
+      of the token>. Leave empty to keep the API off. See the add-on documentation, "Config API for agents".
+network:
+  8097/tcp: Config API for agents (bearer token; off until a token is set)

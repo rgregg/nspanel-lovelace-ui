@@ -1,3 +1,7 @@
+## 4.8.13-rg.15
+
+- Config API for agents: a token-protected HTTP API on its own port (8097) to read the configuration, read and change one panel's settings or one card, add or remove cards, and validate a change as a dry run, through the editor's own validation and save. Every save backs `panels.yaml` up to `/config/backups/panels-<time>.yaml` first, returns a diff and is logged with who made it; secrets are never returned; no CORS. Also a test ring, panel status and a live screenshot. Off until the `config_api_token` option (or `/config/config_api_token`, which may hold `sha256:<digest>`) is set. Client: `scripts/panelctl.py`. See README, "Config API for agents".
+
 ## 4.8.13-rg.14
 
 - Doorbell page, per screen: `popup` on the `cardDoorbell` card: `always` (default), `never`, or `quietHours` with `quietStart`/`quietEnd` (`"22:00"` to `"07:00"`, the panel's time zone, may run past midnight). In quiet hours a ring leaves that screen exactly as it is: no page, no wake, no brightness change. In the editor: **Pop up**, **Quiet hours start** and **end** on the page.

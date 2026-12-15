@@ -313,4 +313,9 @@ if __name__ == "__main__":
     store = ConfigStore(os.environ.get("CONFIG_FILE", "/config/panels.yaml"))
     credentials = standalone_credentials(os.environ)
     logging.info("Editor access mode: %s", "standalone (authentication required)" if credentials else "Supervisor ingress")
+    import config_api
+    config_api.start(store, backend={
+        "status": lambda: forward_backend("/status", {}),
+        "doorbell_test": lambda panel: forward_backend("/doorbell-test", {"panel": panel}),
+        "screenshot": fetch_screenshot})
     ThreadingHTTPServer(("0.0.0.0", 8099), handler_for(store, credentials=credentials)).serve_forever()

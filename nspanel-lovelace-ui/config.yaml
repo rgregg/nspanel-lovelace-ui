@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/add-ons/configuration#add-on-config
 name: NSPanel Lovelace UI Test
-version: "4.8.13-rg.14"
+version: "4.8.13-rg.15"
 slug: nspanel-lovelace-ui
 description: NSPanel Lovelace UI Addon
 services:
@@ -19,6 +19,14 @@ options:
 schema:
   loglevel: list(DEBUG|INFO|WARNING|ERROR|CRITICAL)
   logtofile: bool
+  config_api_token: password?
+
+# The config API for scripts and agents (config_api.py; DOCS.md "Config API for agents"). It answers only
+# when config_api_token (or /config/config_api_token) is set. The editor stays on ingress.
+ports:
+  8097/tcp: 8097
+ports_description:
+  8097/tcp: Config API for agents (bearer token; off until config_api_token is set)
 
 ingress: true
 panel_icon: mdi:tablet-dashboard

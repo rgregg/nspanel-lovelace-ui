@@ -12,6 +12,13 @@ Select a panel to edit its connection topics, locale, clock formats, cards, enti
 
 The editor stays available while the backend is waiting for Home Assistant or MQTT. Saving confirms the file was accepted, not that a physical panel is connected.
 
+## Config API for agents
+
+Scripts and agents can read and change `panels.yaml` over a token-protected HTTP API on port 8097, with the
+same validation as the editor, a timestamped backup and a diff for every save, and secrets redacted. It is off
+until the `config_api_token` option (or `/config/config_api_token`) is set. See the add-on README,
+"Config API for agents", and `scripts/panelctl.py`.
+
 ## Preview a custom-firmware panel
 
 A `model: custom` panel running [nightstand-screen](https://github.com/rgregg/nightstand-screen) is previewed by that firmware's own drawing code (shipped with the add-on), at the panel's real size and with its board's fonts, so the preview is what the panel shows. **Compare with live screen** puts the panel's own screenshot beside it; for that, add the panel's address and admin password to `/config/panel_devices.yaml`, a file the editor never sends to the browser:

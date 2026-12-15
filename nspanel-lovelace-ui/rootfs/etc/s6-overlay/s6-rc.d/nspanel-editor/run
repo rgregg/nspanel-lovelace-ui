@@ -1,2 +1,6 @@
 #!/command/with-contenv bashio
+# The config API (config_api.py) is on only when a token is set: the add-on option, or /config/config_api_token.
+if [ -z "${STANDALONE+x}" ] && [ -n "${SUPERVISOR_TOKEN:-}" ] && bashio::config.has_value 'config_api_token'; then
+    export CONFIG_API_TOKEN="$(bashio::config 'config_api_token')"
+fi
 exec python /usr/bin/mqtt-manager/web.py
