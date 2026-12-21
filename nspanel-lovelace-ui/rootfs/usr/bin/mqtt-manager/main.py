@@ -16,7 +16,6 @@ from queue import Queue
 from mqtt import MqttManager
 import preview_server
 import doorbell
-import homespeak
 from libs.mqtt_settings import MQTTConfigurationError, resolve_mqtt
 
 logging.getLogger("watchdog").propagate = False
@@ -148,8 +147,6 @@ def panel_thread_target(queue_in, name, settings_panel, queue_out):
         return
     panel.post = queue_in.put  # for the doorbell stream's timeout, from its own thread
     doorbell.register(name, queue_in.put)
-    if panel.homespeak is not None:
-        homespeak.register(name, queue_in.put_nowait)  # never blocks the poller: a full queue skips one poll
     while True:
         try:
             msg = queue_in.get()
@@ -161,8 +158,6 @@ def panel_thread_target(queue_in, name, settings_panel, queue_out):
                 panel.button_event(*msg[1])
             elif msg[0] == "DOORBELL:":
                 panel.doorbell_event(msg[1])
-            elif msg[0] == "HOMESPEAK:":
-                panel.homespeak_event(msg[1])
         except Exception:
             logging.exception("Panel thread '%s' failed while handling queue message", name)
 
@@ -265,7 +260,6 @@ if __name__ == '__main__':
     if (get_config(get_config_file())):
         connect()
         setup_panels()
-        homespeak.start(settings)
         preview_server.start_preview_server()
 
         # main thread sleep forever
