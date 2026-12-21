@@ -19,6 +19,30 @@ same validation as the editor, a timestamped backup and a diff for every save, a
 until the `config_api_token` option (or `/config/config_api_token`) is set. See the add-on README,
 "Config API for agents", and `scripts/panelctl.py`.
 
+## Homespeak's rings and alerts
+
+[Homespeak](https://github.com/TaskTask/homespeak) keeps the house's timers, alarms and text alerts. A panel can show
+them as the notification pop-up. Make Homespeak a token for the add-on (`homespeak api-token nspanel --scope
+events+timers`), then in `panels.yaml`:
+
+```yaml
+homespeak:
+  url: https://homespeak.example:8780
+  token_file: /config/homespeak_token    # or token: <the token>; ca_file: for a self-signed certificate
+nspanels:
+  kitchen:
+    homespeak: { names: [kitchen-panel], area: Kitchen }   # opt in; names and area match an alert's `to`
+```
+
+The add-on asks Homespeak every 2 seconds. A panel that opted in shows, in this order:
+- an urgent alert for it, with **Got it**, until it is acknowledged anywhere. Closed with the X, it comes back after a minute.
+- a timer ringing anywhere in the house (**+1 min**, **Stop**) or an alarm (**Snooze**, **Stop**).
+- a normal alert for its first minute (**Close**, **Got it**).
+
+Info alerts show nothing. An alert is for the panel when its `to` is empty or names the panel, one of its `names` or
+its `area`. The doorbell page is above a ring or a normal alert. When nothing is left the panel goes back to the page
+it was on.
+
 ## Preview a custom-firmware panel
 
 A `model: custom` panel running [nightstand-screen](https://github.com/rgregg/nightstand-screen) is previewed by that firmware's own drawing code (shipped with the add-on), at the panel's real size and with its board's fonts, so the preview is what the panel shows. **Compare with live screen** puts the panel's own screenshot beside it; for that, add the panel's address and admin password to `/config/panel_devices.yaml`, a file the editor never sends to the browser:

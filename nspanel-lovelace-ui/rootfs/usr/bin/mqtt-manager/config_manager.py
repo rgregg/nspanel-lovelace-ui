@@ -126,6 +126,12 @@ def parse_yaml(text):
 def validate(config):
     if not isinstance(config, dict) or not isinstance(config.get("nspanels"), dict):
         raise ConfigError("Expected a mapping under nspanels.")
+    hs = config.get("homespeak")
+    if hs is not None:
+        if not isinstance(hs, dict) or not str(hs.get("url") or "").startswith(("https://", "http://")):
+            raise ConfigError("homespeak needs a url (https://...) and a token or token_file.")
+        if not (hs.get("token") or hs.get("token_file")):
+            raise ConfigError("homespeak needs a token (scope events+timers) or a token_file.")
     if "use_ha_api" in config and type(config["use_ha_api"]) is not bool:
         raise ConfigError("use_ha_api must be true or false.")
     topics = set()
@@ -163,6 +169,11 @@ def validate(config):
                 raise ConfigError(f"{name}.{field}: {exc}") from exc
         if not isinstance(panel.get("screensaver"), dict):
             raise ConfigError(f"{name}.screensaver must be an object.")
+        hs = panel.get("homespeak")
+        if "homespeak" in panel and hs is not None and not isinstance(hs, dict):
+            raise ConfigError(f"{name}.homespeak must be an object (names, area) or empty.")
+        if isinstance(hs, dict) and not isinstance(hs.get("names", []), (list, str)):
+            raise ConfigError(f"{name}.homespeak.names must be a list of names.")
         cards = []
         for field in ("cards", "hiddenCards"):
             items = panel.get(field, config.get(field, []) if field == "hiddenCards" else None)

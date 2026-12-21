@@ -14,6 +14,7 @@ import ha_control
 from firmware import FirmwareUpdater
 import device
 import doorbell
+import homespeak
 
 class LovelaceUIPanel:
 
@@ -54,6 +55,9 @@ class LovelaceUIPanel:
         self.doorbells = []
         self._doorbell_stream = None
         self._doorbell_warned = False
+        # Homespeak's rings and alerts as the notification pop-up (homespeak.py), when the panel opts in.
+        target = homespeak.panel_target(name_panel, settings_panel)
+        self.homespeak = homespeak.PanelView(target) if target is not None else None
 
         # generate cards for input settings
         for c in self.settings.get("cards"):
@@ -213,6 +217,37 @@ class LovelaceUIPanel:
         elif kind == "deadline":
             self.close_doorbell()
 
+    def homespeak_event(self, state):
+        """Homespeak's timers and alerts (every 2 s, from homespeak.Poller): show the one that matters, or go back."""
+        view = getattr(self, "homespeak", None)
+        if view is None or self.updater.active or self.current_card is None:
+            return
+        item = view.choose(state, time.monotonic(), doorbell_up=isinstance(self.current_card, doorbell.DoorbellCard))
+        if item is None:
+            if view.shown is not None:
+                view.shown = None
+                self.render_current_page(switchPages=True)
+            return
+        if view.shown is not None and view.shown.key == item.key:
+            return
+        logging.info("Panel '%s': Homespeak %s %s", self.name, item.kind, item.id)
+        view.shown = item
+        libs.panel_cmd.page_type(self.msg_out_queue, self.sendTopic, "popupNotify")
+        libs.panel_cmd.custom_send(self.msg_out_queue, self.sendTopic, item.message())
+
+    def homespeak_button(self, ident, btype, value):
+        """A button on Homespeak's pop-up: the API call (Stop, Snooze, +1 min, Got it), or a close."""
+        view = getattr(self, "homespeak", None)
+        if view is None:
+            return
+        if btype == "notifyAction":
+            call = homespeak.action(ident, value)
+            if call is not None:
+                homespeak.send(call)
+        view.close(ident, time.monotonic())
+        view.shown = None
+        self.render_current_page(switchPages=True)
+
     def setup_buttons(self):
         # Tasmota keeps these across restarts, but the panel may have been offline, or reset, when we last sent them.
         if self.use_ha_api or device.is_custom(self.settings) or self.device is not None:
@@ -318,6 +353,11 @@ class LovelaceUIPanel:
             return
         if not self.current_card:
             return
+        view = getattr(self, "homespeak", None)
+        if view is not None and view.shown is not None:
+            if not (switchPages or force):
+                return  # Homespeak's pop-up is up: the page under it is drawn again when it goes
+            view.shown = None  # another page took the screen: the next poll shows the pop-up again if it still applies
         if switchPages or force:
             self._active_detail = None
             self._last_detail_payload = None
@@ -461,6 +501,9 @@ class LovelaceUIPanel:
                     "btype": btype,
                     "value": value,
                 }
+                if entity_id.startswith(homespeak.PREFIX):
+                    self.homespeak_button(entity_id, btype, value)
+                    return
                 if btype == "bExit" and entity_id == "cardDoorbell":
                     # Only while the doorbell page is up: a late close must not pop the page history again.
                     self.close_doorbell()
