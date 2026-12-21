@@ -1,3 +1,7 @@
+## 4.8.13-rg.17
+
+- Homespeak's rings and alerts on a panel (opt-in): with a top-level `homespeak:` block (its `url` and an API token of scope `events+timers`) and `homespeak:` on a panel, the panel shows a timer or alarm ringing anywhere in the house (+1 min and Stop, or Snooze and Stop), an urgent alert until Got it, and a normal alert for its first minute, as the notification pop-up. The buttons call Homespeak; the pop-up goes when the ring stops or the alert is acknowledged anywhere, and the panel goes back to its page. The doorbell page is above a ring or a normal alert. Needs Homespeak with `/api/timers` (TaskTask/homespeak#114). See DOCS.md, "Homespeak's rings and alerts".
+
 ## 4.8.13-rg.16
 
 - Config API moves to port 8091: 8097 is already taken on some Home Assistant hosts, and rg.15 could not start there ("port 8097 is already in use").
