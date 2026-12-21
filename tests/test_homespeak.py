@@ -45,10 +45,22 @@ class SettingsTests(unittest.TestCase):
             config_manager.validate({**base, 'homespeak': {'url': 'https://h'}})
         config_manager.validate({**base, 'homespeak': {'url': 'https://h', 'token_file': '/config/t'}})
 
+    def test_a_bad_ca_file_turns_homespeak_off_not_the_addon(self):
+        settings = {'homespeak': {'url': 'https://h', 'token': 't', 'ca_file': '/nonexistent/homespeak.crt'}}
+        with patch.object(homespeak, '_poller', None):
+            self.assertIsNone(homespeak.start(settings))
+
+    def test_redirects_are_refused(self):
+        handler = homespeak._NoRedirect()
+        req = homespeak.urllib.request.Request('https://h/api/timers')
+        with self.assertRaises(homespeak.urllib.error.HTTPError):
+            handler.redirect_request(req, None, 302, 'Found', {}, 'http://elsewhere/')
+
     def test_untrusted_text_never_breaks_the_message(self):
         self.assertEqual(homespeak.clean('a~b\nc'), 'a b c')
         item = homespeak._alert_item(alert('a', title='x~y'))
         self.assertEqual(item.message().count('~'), 10)
+        self.assertEqual(homespeak.clean('a\x7fb\x85c'), 'a b c')
 
 
 class ChooseTests(unittest.TestCase):
@@ -98,6 +110,34 @@ class ChooseTests(unittest.TestCase):
         self.assertIsNone(homespeak.action('other', 'yes'))
 
 
+class RobustnessTests(unittest.TestCase):
+    def test_a_failed_poll_does_not_pop_normal_alerts_up_again(self):
+        v = homespeak.PanelView(KITCHEN)
+        live = {'timers': [], 'events': [alert('n', 'normal')]}
+        self.assertEqual(v.choose(live, 0).id, 'n')
+        self.assertIsNone(v.choose({'timers': [], 'events': [], 'stale': True}, 30))   # Homespeak didn't answer
+        self.assertIsNone(v.choose(live, 90))                         # back: its minute is still over
+
+    def test_odd_ids_are_skipped(self):
+        v = homespeak.PanelView(KITCHEN)
+        for bad in ('a~b', 'a,b', 'x' * 22, 7, None):
+            self.assertIsNone(v.choose({'timers': [timer(bad)], 'events': [alert(bad)]}, 0), bad)
+        self.assertIsNone(v.choose({'timers': ['junk'], 'events': ['junk']}, 0))
+
+    def test_the_poller_survives_anything(self):
+        client = Mock()
+        client.call.side_effect = [AttributeError('odd answer'), SystemExit]
+        got = []
+        homespeak.register('test-panel', got.append)
+        try:
+            poller = homespeak.Poller(client)
+            with patch.object(homespeak, 'POLL_S', 0), self.assertRaises(SystemExit):
+                poller.run()
+        finally:
+            homespeak._posts.pop('test-panel', None)
+        self.assertEqual(got, [('HOMESPEAK:', {'timers': [], 'events': [], 'stale': True})])
+
+
 class PanelTests(unittest.TestCase):
     def panel(self):
         module, panel = load_panel()
@@ -128,6 +168,18 @@ class PanelTests(unittest.TestCase):
         send.assert_called_once_with(('POST', '/api/timers/stop', {'ids': ['t1']}))
         self.assertIsNone(panel.homespeak.shown)
         panel.render_current_page.assert_called_with(switchPages=True)
+
+    def test_the_x_closes_the_pop_up_not_the_page(self):
+        module, panel = self.panel()
+        panel.privious_cards = [Mock()]
+        with patch.object(module.libs.panel_cmd, 'custom_send'), patch.object(module.libs.panel_cmd, 'page_type'), \
+             patch.object(homespeak, 'send') as send:
+            panel.homespeak_event({'timers': [], 'events': [alert('u')]})
+            panel.customrecv_event_callback('event,buttonPress2,popupNotify,bExit')
+        send.assert_not_called()
+        self.assertIsNone(panel.homespeak.shown)
+        self.assertIn('hs:alert:u', panel.homespeak.closed)
+        self.assertEqual(len(panel.privious_cards), 1)                 # the page history is untouched
 
     def test_nothing_during_a_firmware_update(self):
         module, panel = self.panel()

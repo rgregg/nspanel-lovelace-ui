@@ -174,6 +174,8 @@ def validate(config):
             raise ConfigError(f"{name}.homespeak must be an object (names, area) or empty.")
         if isinstance(hs, dict) and not isinstance(hs.get("names", []), (list, str)):
             raise ConfigError(f"{name}.homespeak.names must be a list of names.")
+        if "homespeak" in panel and config.get("homespeak") is None:
+            raise ConfigError(f"{name}.homespeak needs the top-level homespeak block (url and token).")
         cards = []
         for field in ("cards", "hiddenCards"):
             items = panel.get(field, config.get(field, []) if field == "hiddenCards" else None)

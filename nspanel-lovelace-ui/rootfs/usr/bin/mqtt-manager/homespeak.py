@@ -29,6 +29,7 @@ to the page it was on.
 import json
 import logging
 import os
+import re
 import ssl
 import threading
 import time
@@ -40,6 +41,7 @@ NORMAL_S = 60.0          # a normal alert pops up for its first minute (then it 
 CLOSED_S = 60.0          # an urgent alert closed with the X comes back after this
 TIMEOUT_S = 5.0
 PREFIX = "hs:"           # the pop-up's entity id: hs:<kind>:<id>
+ID_RE = re.compile(r"[A-Za-z0-9_-]{1,21}")   # the panel keeps 30 characters of the entity id ("hs:alarm:" + 21)
 
 RED, AMBER, WHITE = 63488, 64992, 65535   # RGB565
 
@@ -65,6 +67,8 @@ def server_settings(settings):
     if not url.startswith(("https://", "http://")) or not token:
         log.error("Homespeak: the homespeak block needs a url (https://...) and a token (or token_file)")
         return None
+    if url.startswith("http://"):
+        log.warning("Homespeak: %s is plain http, so its token crosses the network unencrypted; use https", url)
     return {"url": url, "token": token, "ca_file": str(hs.get("ca_file") or "").strip()}
 
 
@@ -95,7 +99,7 @@ def panel_target(panel_name, panel_settings):
 
 def clean(text, limit=200):
     """Untrusted text for the panel's ~-separated messages: no ~, no control characters, cut to `limit`."""
-    s = "".join(" " if (c == "~" or ord(c) < 32) else c for c in str(text or "")).strip()
+    s = "".join(" " if (c == "~" or ord(c) < 32 or 127 <= ord(c) < 160) else c for c in str(text or "")).strip()
     return s if len(s) <= limit else s[:limit - 3].rstrip() + "..."
 
 
@@ -103,7 +107,7 @@ class Item:
     """One pop-up: `key` names what it is (it changes when the content does), the rest is what it says."""
 
     def __init__(self, kind, iid, heading, text, b1, b2, color, extra=None):
-        self.kind, self.id, self.heading, self.text = kind, iid, clean(heading, 60), clean(text)
+        self.kind, self.id, self.heading, self.text = kind, iid, clean(heading, 40), clean(text)
         self.b1, self.b2, self.color = b1, b2, color
         self.extra = extra or {}
         self.ident = f"{PREFIX}{kind}:{iid}"
@@ -134,6 +138,11 @@ def _ring_item(t):
     return Item("timer", t["id"], f"{name[:1].upper()}{name[1:]}", f"0:00  {where}", "+1 min", "Stop", WHITE)
 
 
+def _ok_id(iid):
+    """Ids go into the panel's ~-separated message and come back split on ",": only short plain ones."""
+    return isinstance(iid, str) and ID_RE.fullmatch(iid) is not None
+
+
 class PanelView:
     """One panel's choice among Homespeak's rings and alerts, and what it closed. Used from the panel's thread."""
 
@@ -144,11 +153,15 @@ class PanelView:
         self.shown = None      # the Item on the panel now
 
     def choose(self, state, now, doorbell_up=False):
-        events = [e for e in (state.get("events") or []) if e.get("id") and self.target.wants(e)]
+        """The Item to show, or None. A `stale` state (Homespeak didn't answer) shows nothing but forgets nothing,
+        so a normal alert doesn't pop up for another minute when Homespeak is back."""
+        events = [e for e in (state.get("events") or []) if isinstance(e, dict) and _ok_id(e.get("id"))
+                  and self.target.wants(e)]
         for e in events:
             self.first_seen.setdefault(e["id"], now)
-        live = {e["id"] for e in events}
-        self.first_seen = {k: v for k, v in self.first_seen.items() if k in live}
+        if not state.get("stale"):
+            live = {e["id"] for e in events}
+            self.first_seen = {k: v for k, v in self.first_seen.items() if k in live}
         self.closed = {k: v for k, v in self.closed.items() if now - v < 24 * 3600}
 
         def closed(ident, again_after=None):
@@ -162,8 +175,10 @@ class PanelView:
         if doorbell_up:
             return None
         for t in state.get("timers") or []:              # in the order they were set
-            ident = f"{PREFIX}{'alarm' if t.get('kind') == 'alarm' else 'timer'}:{t['id']}" if t.get("id") else ""
-            if t.get("ringing") and ident and not closed(ident, CLOSED_S):  # closed: back in a minute if it rings on
+            if not (isinstance(t, dict) and _ok_id(t.get("id"))):
+                continue
+            ident = f"{PREFIX}{'alarm' if t.get('kind') == 'alarm' else 'timer'}:{t['id']}"
+            if t.get("ringing") and not closed(ident, CLOSED_S):  # closed: back in a minute if it rings on
                 return _ring_item(t)
         for e in reversed([e for e in events if e.get("severity") == "normal"]):
             if now - self.first_seen[e["id"]] < NORMAL_S and not closed(f"{PREFIX}alert:{e['id']}"):
@@ -197,21 +212,32 @@ def action(ident, value):
 
 # --- talking to Homespeak ----------------------------------------------------------------------------
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would carry the token to wherever it points: refuse them all."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f"redirect to {newurl} refused", headers, fp)
+
+
 class Client:
     def __init__(self, server):
         self.url, self.token = server["url"], server["token"]
-        self.context = None
+        context = None
         if self.url.startswith("https://") and server.get("ca_file"):
             # a self-signed Homespeak: its certificate is the trust anchor (the host name is still checked)
-            self.context = ssl.create_default_context(cafile=server["ca_file"])
+            context = ssl.create_default_context(cafile=server["ca_file"])
+        self.opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=context))
 
     def call(self, method, path, body=None):
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.url + path, data=data, method=method,
                                      headers={"Authorization": f"Bearer {self.token}",
                                               "Content-Type": "application/json", "X-Client": "nspanel-addon"})
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S, context=self.context) as resp:  # noqa: S310
-            return json.loads(resp.read() or b"{}")
+        with self.opener.open(req, timeout=TIMEOUT_S) as resp:  # noqa: S310
+            data = json.loads(resp.read() or b"{}")
+        if not isinstance(data, dict):
+            raise ValueError("Homespeak's answer is not a JSON object")
+        return data
 
 
 _posts = {}
@@ -234,6 +260,7 @@ class Poller(threading.Thread):
 
     def run(self):
         while True:
+            self.wake.clear()   # before the calls: a button pressed during them still makes the next poll quick
             try:
                 timers = self.client.call("GET", "/api/timers").get("timers") or []
                 events = self.client.call("GET", "/api/events?active=1").get("events") or []
@@ -241,11 +268,11 @@ class Poller(threading.Thread):
                 if self.failing:
                     log.info("Homespeak: reachable again")
                 self.failing = False
-            except (urllib.error.URLError, OSError, ValueError) as exc:
+            except Exception as exc:  # noqa: BLE001 - nothing may end this thread
                 if not self.failing:
                     log.warning("Homespeak: can't read timers and alerts (%s); the panels show nothing from it", exc)
                 self.failing = True
-                state = {"timers": [], "events": []}
+                state = {"timers": [], "events": [], "stale": True}
             # every poll goes out, changed or not: a normal alert's minute and a closed urgent one's return
             # depend on the time
             with _posts_lock:
@@ -256,7 +283,6 @@ class Poller(threading.Thread):
                 except Exception:  # noqa: BLE001 - a full queue: the next poll catches up
                     log.debug("Homespeak: a panel's queue is full")
             self.wake.wait(POLL_S)
-            self.wake.clear()
 
     def send(self, call):
         """A button's API call, off the panel's thread; the panels hear the result at once."""
@@ -265,7 +291,7 @@ class Poller(threading.Thread):
             try:
                 self.client.call(method, path, body)
                 log.info("Homespeak: %s %s", method, path)
-            except (urllib.error.URLError, OSError, ValueError) as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.warning("Homespeak: %s %s failed: %s", method, path, exc)
             self.wake.set()
         threading.Thread(target=go, daemon=True, name="homespeak-call").start()
@@ -278,7 +304,12 @@ def start(settings):
     if server is None:
         return None
     if _poller is None:
-        _poller = Poller(Client(server))
+        try:
+            client = Client(server)
+        except (OSError, ssl.SSLError, ValueError) as exc:   # a missing or bad ca_file
+            log.error("Homespeak: can't use ca_file %s (%s); Homespeak is off", server["ca_file"], exc)
+            return None
+        _poller = Poller(client)
         _poller.start()
         log.info("Homespeak: rings and alerts from %s", server["url"])
     return _poller

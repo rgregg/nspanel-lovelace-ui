@@ -501,6 +501,11 @@ class LovelaceUIPanel:
                     "btype": btype,
                     "value": value,
                 }
+                view = getattr(self, "homespeak", None)
+                if entity_id == "popupNotify" and btype == "bExit" and view is not None and view.shown is not None:
+                    # the pop-up's X names the page, not the entity
+                    self.homespeak_button(view.shown.ident, btype, value)
+                    return
                 if entity_id.startswith(homespeak.PREFIX):
                     self.homespeak_button(entity_id, btype, value)
                     return

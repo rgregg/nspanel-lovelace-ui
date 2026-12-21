@@ -41,7 +41,11 @@ The add-on asks Homespeak every 2 seconds. A panel that opted in shows, in this 
 
 Info alerts show nothing. An alert is for the panel when its `to` is empty or names the panel, one of its `names` or
 its `area`. The doorbell page is above a ring or a normal alert. When nothing is left the panel goes back to the page
-it was on.
+it was on. While Homespeak doesn't answer the panels show nothing from it.
+
+Use an `https://` url: over plain `http://` the token crosses the network unencrypted (the add-on logs a warning). The
+add-on refuses redirects, so the token only ever goes to the url you set. A bad `ca_file` turns Homespeak off (logged);
+the rest of the add-on runs on.
 
 ## Preview a custom-firmware panel
 
